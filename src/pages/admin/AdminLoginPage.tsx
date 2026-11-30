@@ -156,6 +156,16 @@ export function AdminLoginPage() {
               required
             />
 
+            <div className="flex justify-end -mt-1">
+              <Link
+                to="/forgot-password"
+                state={{ email: email.trim(), fromAdminPortal: true }}
+                className="text-xs font-semibold text-[#07152C] underline-offset-4 hover:text-[#C8202B] hover:underline dark:text-[#D5A52B] dark:hover:text-white"
+              >
+                Forgot password?
+              </Link>
+            </div>
+
             {isFirstTimeSetup && (
               <PasswordInput
                 label="Confirm Password"

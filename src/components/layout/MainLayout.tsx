@@ -13,7 +13,10 @@ export function MainLayout() {
   const location = useLocation();
   const { state } = useAcademyState();
 
-  if (state.siteSettings.maintenance.enabled) {
+  const isRecoveryRoute =
+    location.pathname === '/forgot-password' || location.pathname === '/reset-password';
+
+  if (state.siteSettings.maintenance.enabled && !isRecoveryRoute) {
     return <MaintenancePage />;
   }
 

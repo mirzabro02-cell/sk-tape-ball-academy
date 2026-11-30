@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import heroImg from '@/src/assets/images/hero_cricket_academy_1795439223672.jpg';
 import lanesImg from '@/src/assets/images/academy_training_lanes_1795439225599.jpg';
 import battingImg from '@/src/assets/images/drill_power_batting_1795439224792.jpg';
@@ -11,12 +11,14 @@ import {
 } from '@/src/assets/branding';
 import { ACADEMY_BRAND } from '@/src/data/brand';
 import { DEFAULT_LEGAL_DOCUMENTS } from '@/src/data/legalContent';
-import { isSupabaseConfigured } from '@/src/services/supabaseClient';
+import { isSupabaseConfigured, rawSupabase } from '@/src/services/supabaseClient';
 import {
   deleteSupabaseStudent,
   fetchCoreSupabaseData,
+  fetchSupabaseCmsSnapshot,
   insertSupabaseAdmission,
   lookupSupabaseApplicationStatus,
+  saveSupabaseCmsSnapshot,
   updateSupabaseAdmission,
   upsertSupabaseStudent,
   type RegistrationSubmitInput,
@@ -1279,12 +1281,36 @@ export interface AcademyStateContextValue {
 
 const AcademyStateContext = createContext<AcademyStateContextValue | null>(null);
 
+function extractCmsSnapshot(full: AcademyPersistedState): Record<string, unknown> {
+  return {
+    contentCleanupVersion: full.contentCleanupVersion,
+    siteSettings: full.siteSettings,
+    coaches: full.coaches,
+    programs: full.programs,
+    batches: full.batches,
+    schedules: full.schedules,
+    matches: full.matches,
+    achievements: full.achievements,
+    gallery: full.gallery,
+    facilities: full.facilities,
+    faqs: full.faqs,
+    legalDocuments: full.legalDocuments,
+    testimonials: full.testimonials,
+    blogPosts: full.blogPosts,
+    feePackages: full.feePackages,
+    feeRecords: full.feeRecords,
+    paymentHistory: full.paymentHistory,
+    websiteSections: full.websiteSections,
+  };
+}
+
 export function AcademyStateProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AcademyPersistedState>(loadInitialState);
   const [isSyncing, setIsSyncing] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const cmsSaveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     try {
@@ -1297,16 +1323,69 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     }
   }, [state, storageError]);
 
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    void fetchSupabaseCmsSnapshot().then((res) => {
+      if (!active || !res.ok || !res.data) return;
+      setState((prev) =>
+        mergeLoadedState({
+          ...(res.data as Partial<AcademyPersistedState>),
+          students: prev.students,
+          applications: prev.applications,
+        }),
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (cmsSaveTimerRef.current !== null) {
+        window.clearTimeout(cmsSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleCmsPersist = useCallback((nextState: AcademyPersistedState) => {
+    if (!isSupabaseConfigured || !rawSupabase) return;
+    if (cmsSaveTimerRef.current !== null) {
+      window.clearTimeout(cmsSaveTimerRef.current);
+    }
+    cmsSaveTimerRef.current = window.setTimeout(async () => {
+      if (!rawSupabase) return;
+      const {
+        data: { session },
+      } = await rawSupabase.auth.getSession();
+      if (!session?.user) return;
+      const res = await saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+      if (!res.ok) {
+        const msg = res.schemaMissingHint
+          ? `${res.error} — Create the public.site_settings table (see PROPOSED_SCHEMA_EXTENSIONS.sql) to persist settings & website changes in Supabase.`
+          : (res.error ?? 'Failed to persist site settings to Supabase.');
+        setDbError(msg);
+      }
+    }, 350);
+  }, []);
+
   function updateSlice<K extends keyof AcademyPersistedState>(
     key: K,
     updater:
       | AcademyPersistedState[K]
       | ((prev: AcademyPersistedState[K]) => AcademyPersistedState[K]),
   ) {
-    setState((prev) => ({
-      ...prev,
-      [key]: typeof updater === 'function' ? updater(prev[key]) : updater,
-    }));
+    setState((prev) => {
+      const next: AcademyPersistedState = {
+        ...prev,
+        [key]: typeof updater === 'function' ? updater(prev[key]) : updater,
+      };
+      if (key !== 'students' && key !== 'applications') {
+        scheduleCmsPersist(next);
+      }
+      return next;
+    });
   }
 
   const syncCoreRecords = useCallback(async (): Promise<RepositoryActionResult> => {
@@ -1316,17 +1395,62 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     setIsSyncing(true);
     setDbError(null);
     try {
-      const res = await fetchCoreSupabaseData();
+      const [res, cmsRes] = await Promise.all([
+        fetchCoreSupabaseData(),
+        fetchSupabaseCmsSnapshot(),
+      ]);
+
+      const errorMessages: string[] = [];
+      let schemaHint = false;
+
       if (!res.ok || !res.data) {
-        const msg = res.error ?? 'Failed to load database records from Supabase.';
-        setDbError(msg);
-        return { ok: false, error: msg, schemaMissingHint: res.schemaMissingHint };
+        errorMessages.push(res.error ?? 'Failed to load students/admissions from Supabase.');
+        if (res.schemaMissingHint) schemaHint = true;
       }
-      setState((prev) => ({
-        ...prev,
-        students: res.data!.students,
-        applications: res.data!.applications,
-      }));
+
+      if (!cmsRes.ok) {
+        if (cmsRes.schemaMissingHint) {
+          schemaHint = true;
+          errorMessages.push(
+            `${cmsRes.error} (Run Section 4 of PROPOSED_SCHEMA_EXTENSIONS.sql to persist site settings & CMS content in Supabase.)`,
+          );
+        } else if (cmsRes.error) {
+          errorMessages.push(cmsRes.error);
+        }
+      }
+
+      if (res.ok && res.data) {
+        setState((prev) => {
+          const mergedCms =
+            cmsRes.ok && cmsRes.data
+              ? mergeLoadedState({
+                  ...(cmsRes.data as Partial<AcademyPersistedState>),
+                  students: res.data!.students,
+                  applications: res.data!.applications,
+                })
+              : {
+                  ...prev,
+                  students: res.data!.students,
+                  applications: res.data!.applications,
+                };
+          return mergedCms;
+        });
+      } else if (cmsRes.ok && cmsRes.data) {
+        setState((prev) =>
+          mergeLoadedState({
+            ...(cmsRes.data as Partial<AcademyPersistedState>),
+            students: prev.students,
+            applications: prev.applications,
+          }),
+        );
+      }
+
+      if (errorMessages.length > 0) {
+        const joined = errorMessages.join(' | ');
+        setDbError(joined);
+        return { ok: false, error: joined, schemaMissingHint: schemaHint };
+      }
+
       setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       return { ok: true };
     } finally {
@@ -1567,17 +1691,23 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         updateSiteSettings: (updater) =>
           setState((prev) => {
             const nextSettings = updater(prev.siteSettings);
-            if (nextSettings.pageHeroBackgrounds && 'home' in nextSettings.pageHeroBackgrounds) {
-              const { home: _discarded, ...restHeroes } = nextSettings.pageHeroBackgrounds;
-              return {
-                ...prev,
-                siteSettings: {
-                  ...nextSettings,
-                  pageHeroBackgrounds: restHeroes,
-                },
-              };
-            }
-            return { ...prev, siteSettings: nextSettings };
+            const cleanedSettings =
+              nextSettings.pageHeroBackgrounds && 'home' in nextSettings.pageHeroBackgrounds
+                ? (() => {
+                    const { home: _discarded, ...restHeroes } = nextSettings.pageHeroBackgrounds;
+                    return {
+                      ...nextSettings,
+                      pageHeroBackgrounds: restHeroes,
+                    };
+                  })()
+                : nextSettings;
+
+            const nextState: AcademyPersistedState = {
+              ...prev,
+              siteSettings: cleanedSettings,
+            };
+            scheduleCmsPersist(nextState);
+            return nextState;
           }),
         setCoaches: (u) => updateSlice('coaches', u),
         setPrograms: (u) => updateSlice('programs', u),

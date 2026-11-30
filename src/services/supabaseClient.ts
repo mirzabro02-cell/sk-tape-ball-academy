@@ -71,14 +71,24 @@ function isServiceRoleKey(key: string): boolean {
   return false;
 }
 
-function validateConfiguration(): {
+function validateConfigurationValues(
+  rawUrl: string | null | undefined,
+  rawAnonKey: string | null | undefined,
+  serverError?: string | null,
+): {
   isValid: boolean;
   url: string | null;
   anonKey: string | null;
   error: string | null;
 } {
-  const rawUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const rawAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  if (serverError && (!rawUrl || !rawAnonKey)) {
+    return {
+      isValid: false,
+      url: null,
+      anonKey: null,
+      error: serverError,
+    };
+  }
 
   const url = rawUrl?.trim() || null;
   const anonKey = rawAnonKey?.trim() || null;
@@ -89,7 +99,7 @@ function validateConfiguration(): {
       url,
       anonKey,
       error:
-        'Missing Supabase credentials. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env.local file.',
+        'Missing Supabase credentials. Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in AI Studio Secrets or .env.local.',
     };
   }
 
@@ -113,6 +123,7 @@ function validateConfiguration(): {
     };
   }
 
+  let normalizedUrl: string;
   try {
     const parsedUrl = new URL(url);
     if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
@@ -123,6 +134,31 @@ function validateConfiguration(): {
         error: `VITE_SUPABASE_URL must use http: or https: protocol (received "${url}").`,
       };
     }
+    if (
+      parsedUrl.hostname === 'supabase.com' ||
+      parsedUrl.hostname.endsWith('.supabase.com')
+    ) {
+      return {
+        isValid: false,
+        url,
+        anonKey,
+        error:
+          'VITE_SUPABASE_URL is a supabase.com dashboard URL. Replace it with your Project API URL (https://<project-ref>.supabase.co).',
+      };
+    }
+    const hasExtraPath = parsedUrl.pathname !== '/' && parsedUrl.pathname !== '';
+    if (
+      (hasExtraPath || parsedUrl.search || parsedUrl.hash) &&
+      !parsedUrl.hostname.endsWith('.supabase.co')
+    ) {
+      return {
+        isValid: false,
+        url,
+        anonKey,
+        error: `VITE_SUPABASE_URL must be the Supabase project base URL only (https://<project-ref>.supabase.co) with no extra path (received "${url}").`,
+      };
+    }
+    normalizedUrl = parsedUrl.origin;
   } catch {
     return {
       isValid: false,
@@ -135,8 +171,8 @@ function validateConfiguration(): {
   if (isServiceRoleKey(anonKey)) {
     return {
       isValid: false,
-      url,
-      anonKey,
+      url: normalizedUrl,
+      anonKey: null,
       error:
         'SECURITY VIOLATION: A service_role secret key was provided to VITE_SUPABASE_ANON_KEY. Never expose service_role or admin secret keys in frontend client code! Use the public anon or publishable key instead.',
     };
@@ -144,39 +180,188 @@ function validateConfiguration(): {
 
   return {
     isValid: true,
-    url,
+    url: normalizedUrl,
     anonKey,
     error: null,
   };
 }
 
-const configResult = validateConfiguration();
+const RECOVERY_FLOW_STORAGE_KEY = 'sk_supabase_recovery_flow';
+
+export function isRecoveryUrlInBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash;
+  const searchParams = new URLSearchParams(window.location.search);
+  const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+  const type = searchParams.get('type') ?? hashParams.get('type');
+  if (type === 'recovery') {
+    return true;
+  }
+  if (window.location.pathname === '/reset-password' && searchParams.has('code')) {
+    return true;
+  }
+  return false;
+}
+
+let memoryRecoveryFlow = isRecoveryUrlInBrowser();
+if (memoryRecoveryFlow && typeof window !== 'undefined') {
+  try {
+    window.sessionStorage.setItem(RECOVERY_FLOW_STORAGE_KEY, '1');
+  } catch {
+    // Ignore sessionStorage errors in restricted browser contexts
+  }
+}
+
+export function markPasswordRecoveryFlow(): void {
+  memoryRecoveryFlow = true;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.setItem(RECOVERY_FLOW_STORAGE_KEY, '1');
+    } catch {
+      // Ignore sessionStorage errors
+    }
+  }
+}
+
+export function clearPasswordRecoveryFlow(): void {
+  memoryRecoveryFlow = false;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.removeItem(RECOVERY_FLOW_STORAGE_KEY);
+    } catch {
+      // Ignore sessionStorage errors
+    }
+  }
+}
+
+export function isPasswordRecoveryFlow(): boolean {
+  if (memoryRecoveryFlow || isRecoveryUrlInBrowser()) {
+    return true;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      return window.sessionStorage.getItem(RECOVERY_FLOW_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+let configResult = validateConfigurationValues(
+  import.meta.env.VITE_SUPABASE_URL as string | undefined,
+  import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined,
+);
 
 let rawClient: SupabaseClient | null = null;
 
-if (configResult.isValid && configResult.url && configResult.anonKey) {
-  rawClient = createClient(configResult.url, configResult.anonKey, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: true,
-    },
-  });
-} else if (configResult.error) {
-  // Developer-friendly notification in development environments
-  if (import.meta.env.DEV) {
-    if (configResult.error.includes('SECURITY VIOLATION')) {
-      console.error(
-        `%c[Supabase Security Error] ${configResult.error}`,
-        'color: red; font-weight: bold; font-size: 14px;',
-      );
-    } else {
-      console.info(
-        `%c[Supabase] Unconfigured State: ${configResult.error}\nAdd your keys to .env.local to enable live database and auth features.`,
-        'color: #D9A52E; font-weight: 500;',
-      );
-    }
+export let isSupabaseConfigured = false;
+export let rawSupabase: SupabaseClient | null = null;
+
+function applyConfiguration(nextConfig: ReturnType<typeof validateConfigurationValues>): void {
+  const unchanged =
+    rawClient !== null &&
+    configResult.isValid === nextConfig.isValid &&
+    configResult.url === nextConfig.url &&
+    configResult.anonKey === nextConfig.anonKey;
+
+  configResult = nextConfig;
+  isSupabaseConfigured = nextConfig.isValid;
+
+  if (unchanged) {
+    return;
   }
+
+  if (nextConfig.isValid && nextConfig.url && nextConfig.anonKey) {
+    rawClient = createClient(nextConfig.url, nextConfig.anonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+      },
+    });
+    rawSupabase = rawClient;
+
+    rawClient.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        markPasswordRecoveryFlow();
+      } else if (event === 'SIGNED_OUT') {
+        clearPasswordRecoveryFlow();
+      }
+    });
+  } else {
+    rawClient = null;
+    rawSupabase = null;
+  }
+}
+
+if (configResult.isValid) {
+  applyConfiguration(configResult);
+}
+
+let initPromise: Promise<SupabaseConfigStatus> | null = null;
+
+export async function initSupabaseClient(): Promise<SupabaseConfigStatus> {
+  if (initPromise) {
+    return initPromise;
+  }
+
+  initPromise = (async () => {
+    try {
+      const response = await fetch('/api/supabase-config', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+
+      const contentType = response.headers.get('content-type') ?? '';
+      if (response.ok && contentType.includes('application/json')) {
+        const payload = (await response.json()) as {
+          configured?: boolean;
+          url?: string | null;
+          anonKey?: string | null;
+          error?: string | null;
+        };
+
+        if (payload.url && payload.anonKey) {
+          const validated = validateConfigurationValues(payload.url, payload.anonKey);
+          applyConfiguration(validated);
+          return getSupabaseConfigStatus();
+        }
+
+        if (!isSupabaseConfigured) {
+          const envFallback = validateConfigurationValues(
+            import.meta.env.VITE_SUPABASE_URL as string | undefined,
+            import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined,
+            payload.error,
+          );
+          applyConfiguration(envFallback);
+          return getSupabaseConfigStatus();
+        }
+      }
+    } catch {
+      // Fall back to build-time Vite env vars if runtime endpoint is unavailable
+    }
+
+    if (!isSupabaseConfigured && configResult.error && import.meta.env.DEV) {
+      if (configResult.error.includes('SECURITY VIOLATION')) {
+        console.error(
+          `%c[Supabase Security Error] ${configResult.error}`,
+          'color: red; font-weight: bold; font-size: 14px;',
+        );
+      } else {
+        console.info(
+          `%c[Supabase] Unconfigured State: ${configResult.error}`,
+          'color: #D9A52E; font-weight: 500;',
+        );
+      }
+    }
+
+    return getSupabaseConfigStatus();
+  })();
+
+  return initPromise;
 }
 
 /**
@@ -190,13 +375,6 @@ export function getSupabaseConfigStatus(): SupabaseConfigStatus {
     error: configResult.error,
   };
 }
-
-export const isSupabaseConfigured = configResult.isValid;
-
-/**
- * Direct reference to the raw SupabaseClient instance (or null if unconfigured).
- */
-export const rawSupabase: SupabaseClient | null = rawClient;
 
 /**
  * Safe Supabase client proxy.
@@ -215,7 +393,7 @@ export const supabase: SupabaseClient = new Proxy({} as SupabaseClient, {
     }
 
     throw new Error(
-      `[Supabase Unconfigured] Cannot access 'supabase.${String(prop)}()'. ${configResult.error || 'Please configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env.local file.'}`,
+      `[Supabase Unconfigured] Cannot access 'supabase.${String(prop)}()'. ${configResult.error || 'Please configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.'}`,
     );
   },
 });

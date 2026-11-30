@@ -1,5 +1,11 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { isSupabaseConfigured, rawSupabase } from '@/src/services/supabaseClient';
+import {
+  clearPasswordRecoveryFlow,
+  isPasswordRecoveryFlow,
+  isRecoveryUrlInBrowser,
+  isSupabaseConfigured,
+  rawSupabase,
+} from '@/src/services/supabaseClient';
 
 const LOCAL_OPERATOR_KEY = 'sk_portal_operator_v1';
 const LOCAL_SESSION_KEY = 'sk_portal_session_v1';
@@ -176,11 +182,16 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
           } = await rawSupabase.auth.getSession();
 
           if (session?.user) {
-            const verified = await verifySupabaseAdminSession(
-              session.user.id,
-              session.user.email,
-            );
-            if (active) setUser(verified);
+            if (isPasswordRecoveryFlow() || isRecoveryUrlInBrowser()) {
+              // Recovery sessions must never grant admin portal access.
+              if (active) setUser(null);
+            } else {
+              const verified = await verifySupabaseAdminSession(
+                session.user.id,
+                session.user.email,
+              );
+              if (active) setUser(verified);
+            }
           }
         } catch {
           if (active) setUser(null);
@@ -211,7 +222,15 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       const {
         data: { subscription },
       } = rawSupabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          if (active) setUser(null);
+          return;
+        }
         if (!session?.user || event === 'SIGNED_OUT') {
+          if (active) setUser(null);
+          return;
+        }
+        if (isPasswordRecoveryFlow() || isRecoveryUrlInBrowser()) {
           if (active) setUser(null);
           return;
         }
@@ -246,6 +265,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     }
 
     if (isSupabaseConfigured && rawSupabase) {
+      clearPasswordRecoveryFlow();
       const { data, error } = await rawSupabase.auth.signInWithPassword({
         email: normalizedEmail,
         password,

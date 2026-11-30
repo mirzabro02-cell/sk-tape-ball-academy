@@ -141,12 +141,15 @@ function mapAdmissionRow(row: Record<string, unknown>, index: number): AdminAppl
   const ageVal = typeof row.age === 'number' ? row.age : Number(row.age ?? 0) || 0;
   return {
     id: String(row.id ?? `app-${index}`),
-    referencePlaceholder: String(row.reference_code ?? 'PENDING-REF'),
+    referencePlaceholder:
+      typeof row.reference_code === 'string' ? row.reference_code.trim() : '',
     applicantName: String(row.applicant_name ?? row.student_name ?? row.full_name ?? 'Applicant'),
     age: ageVal,
     isMinor: typeof row.is_minor === 'boolean' ? row.is_minor : ageVal > 0 && ageVal < 18,
     guardianName: String(row.guardian_name ?? 'Recorded on file'),
-    contactPlaceholder: String(row.whatsapp_number ?? row.guardian_phone ?? row.contact ?? ''),
+    contactPlaceholder: String(
+      row.whatsapp_number ?? row.guardian_phone ?? row.phone ?? row.contact ?? '',
+    ),
     requestedProgram: String(row.requested_program ?? row.program ?? 'Program Selected'),
     experienceLevel: String(row.experience_level ?? 'Not specified'),
     submittedLabel: formatReadableDate(row.created_at),
@@ -211,6 +214,8 @@ export async function insertSupabaseAdmission(
     is_minor: input.isMinor,
     gender: input.gender || null,
     city_area: input.cityArea,
+    phone: input.studentPhone || input.guardianPhone,
+    email: input.studentEmail || input.guardianEmail || null,
     student_phone: input.studentPhone || null,
     student_email: input.studentEmail || null,
     guardian_name: input.guardianName,
@@ -234,18 +239,58 @@ export async function insertSupabaseAdmission(
     .select('*')
     .single();
 
-  if (error || !data) {
-    const msg = error?.message ?? 'Unable to submit admission application to Supabase.';
+  if (!error && data) {
     return {
-      ok: false,
-      error: msg,
-      schemaMissingHint: isSchemaColumnOrTableError(msg),
+      ok: true,
+      data: { application: mapAdmissionRow(data as Record<string, unknown>, 0) },
     };
   }
 
+  const isSelectRlsError =
+    error?.code === '42501' ||
+    (error?.message ?? '').toLowerCase().includes('row-level security');
+
+  // If existing RLS allows anonymous INSERT without SELECT returning *, retry minimal INSERT
+  // so existing policies remain untouched while still failing cleanly if INSERT itself is rejected.
+  if (isSelectRlsError) {
+    const minimalRes = await rawSupabase.from('admissions').insert(payload);
+    if (!minimalRes.error) {
+      return {
+        ok: true,
+        data: {
+          application: {
+            id: `app-${Date.now()}`,
+            referencePlaceholder: '',
+            applicantName: input.studentName,
+            age: input.age,
+            isMinor: input.isMinor,
+            guardianName: input.guardianName,
+            contactPlaceholder: input.whatsappNumber || input.guardianPhone,
+            requestedProgram: input.requestedProgram,
+            experienceLevel: input.previousExperience,
+            submittedLabel: formatReadableDate(new Date().toISOString()),
+            status: 'Pending',
+            reviewerNotes: input.additionalMessage || '',
+            convertedToStudent: false,
+          },
+        },
+      };
+    }
+
+    const minimalMsg =
+      minimalRes.error.message || 'Unable to submit admission application to Supabase.';
+    return {
+      ok: false,
+      error: minimalMsg,
+      schemaMissingHint: isSchemaColumnOrTableError(minimalMsg),
+    };
+  }
+
+  const msg = error?.message ?? 'Unable to submit admission application to Supabase.';
   return {
-    ok: true,
-    data: { application: mapAdmissionRow(data as Record<string, unknown>, 0) },
+    ok: false,
+    error: msg,
+    schemaMissingHint: isSchemaColumnOrTableError(msg),
   };
 }
 
@@ -374,4 +419,60 @@ export async function updateSupabaseAdmission(
     return { ok: false, error: msg, schemaMissingHint: isSchemaColumnOrTableError(msg) };
   }
   return { ok: true, data: mapAdmissionRow(data as Record<string, unknown>, 0) };
+}
+
+export async function fetchSupabaseCmsSnapshot(): Promise<
+  RepositoryActionResult<Record<string, unknown> | null>
+> {
+  if (!isSupabaseConfigured || !rawSupabase) {
+    return { ok: false, error: 'Supabase is not configured.' };
+  }
+
+  const { data, error } = await rawSupabase
+    .from('site_settings')
+    .select('settings')
+    .eq('id', 'default')
+    .maybeSingle();
+
+  if (error) {
+    return {
+      ok: false,
+      error: `site_settings: ${error.message}`,
+      schemaMissingHint: isSchemaColumnOrTableError(error.message),
+    };
+  }
+
+  const settingsObj =
+    data && typeof data === 'object' && data.settings && typeof data.settings === 'object'
+      ? (data.settings as Record<string, unknown>)
+      : null;
+
+  return { ok: true, data: settingsObj };
+}
+
+export async function saveSupabaseCmsSnapshot(
+  snapshot: Record<string, unknown>,
+): Promise<RepositoryActionResult> {
+  if (!isSupabaseConfigured || !rawSupabase) {
+    return { ok: false, error: 'Supabase is not configured.' };
+  }
+
+  const { error } = await rawSupabase.from('site_settings').upsert(
+    {
+      id: 'default',
+      settings: snapshot,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'id' },
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      error: `site_settings: ${error.message}`,
+      schemaMissingHint: isSchemaColumnOrTableError(error.message),
+    };
+  }
+
+  return { ok: true };
 }

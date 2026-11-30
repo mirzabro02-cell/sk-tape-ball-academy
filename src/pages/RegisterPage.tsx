@@ -255,10 +255,12 @@ export function RegisterPage() {
         return;
       }
 
-      const issuedRef = res.data.application.referencePlaceholder;
-      navigate(
-        `/registration-confirmation?ref=${encodeURIComponent(issuedRef)}&name=${encodeURIComponent(studentName)}`,
-      );
+      const issuedRef = res.data.application.referencePlaceholder.trim();
+      const params = new URLSearchParams({ name: studentName });
+      if (issuedRef) {
+        params.set('ref', issuedRef);
+      }
+      navigate(`/registration-confirmation?${params.toString()}`);
     } finally {
       setIsSubmitting(false);
     }

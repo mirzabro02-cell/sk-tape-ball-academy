@@ -35,6 +35,7 @@ import {
 import { OFFICIAL_LOGO_CONFIG } from '@/src/assets/branding';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useAdminAuth } from '@/src/context/AdminAuthContext';
+import { getSupabaseConfigStatus } from '@/src/services/supabaseClient';
 import { useScrollLock } from '@/src/hooks/useScrollLock';
 import {
   ADMIN_BASE_PATH,
@@ -657,10 +658,9 @@ function AdminShellInner() {
             <div className="flex items-start gap-2.5 rounded-[12px] border border-[#D5A52B]/50 bg-[#D5A52B]/10 px-4 py-2.5 text-xs text-[#07152C] dark:border-[#D5A52B]/35 dark:bg-[#D5A52B]/12 dark:text-[#F0CB65]">
               <Database className="mt-0.5 h-4 w-4 shrink-0 text-[#D5A52B]" aria-hidden="true" />
               <p>
-                <strong className="font-semibold">Local Preview Persistence:</strong> Supabase keys
-                are not set in this environment. Changes are stored in this browser until{' '}
-                <code className="font-mono">VITE_SUPABASE_URL</code> and{' '}
-                <code className="font-mono">VITE_SUPABASE_ANON_KEY</code> are configured.
+                <strong className="font-semibold">Local Preview Persistence:</strong>{' '}
+                {getSupabaseConfigStatus().error ||
+                  'Supabase is unavailable in this environment. Changes are stored in this browser until VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are configured.'}
               </p>
             </div>
           )}
