@@ -200,6 +200,18 @@ export async function fetchCoreSupabaseData(): Promise<
   };
 }
 
+function isMissingRpcError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const code = (error.code ?? '').toUpperCase();
+  const msg = (error.message ?? '').toLowerCase();
+  return (
+    code === 'PGRST202' ||
+    code === '42883' ||
+    msg.includes('could not find the function') ||
+    (msg.includes('function') && msg.includes('does not exist'))
+  );
+}
+
 export async function insertSupabaseAdmission(
   input: RegistrationSubmitInput,
 ): Promise<RepositoryActionResult<{ application: AdminApplication }>> {
@@ -233,6 +245,56 @@ export async function insertSupabaseAdmission(
     status: 'pending' as DbAdmissionStatus,
   };
 
+  // 1. Prefer secure RPC that validates, inserts, and returns only the persisted row's
+  //    real reference_code / id without requiring a public SELECT policy on admissions.
+  const rpcRes = await rawSupabase.rpc('submit_public_admission', {
+    p_payload: payload,
+  });
+
+  if (!rpcRes.error) {
+    const row = Array.isArray(rpcRes.data)
+      ? (rpcRes.data[0] as Record<string, unknown> | undefined)
+      : (rpcRes.data as Record<string, unknown> | null);
+
+    if (row && (typeof row.reference_code === 'string' || typeof row.id === 'string')) {
+      return {
+        ok: true,
+        data: {
+          application: mapAdmissionRow(
+            {
+              ...row,
+              age: input.age,
+              is_minor: input.isMinor,
+              guardian_name: input.guardianName,
+              whatsapp_number: input.whatsappNumber,
+              guardian_phone: input.guardianPhone,
+              experience_level: input.previousExperience,
+              additional_message: input.additionalMessage || null,
+            },
+            0,
+          ),
+        },
+      };
+    }
+
+    return {
+      ok: false,
+      error: 'Admission RPC did not return a persisted application record.',
+    };
+  }
+
+  if (!isMissingRpcError(rpcRes.error)) {
+    const rpcMsg = rpcRes.error.message || 'Unable to submit admission application to Supabase.';
+    return {
+      ok: false,
+      error: rpcMsg,
+      schemaMissingHint: isSchemaColumnOrTableError(rpcMsg),
+    };
+  }
+
+  // 2. Fallback when submit_public_admission RPC is not deployed yet:
+  //    try insert().select('*').single(), and only if SELECT is blocked by RLS (42501),
+  //    perform minimal insert without fabricating a reference code.
   const { data, error } = await rawSupabase
     .from('admissions')
     .insert(payload)
@@ -248,10 +310,9 @@ export async function insertSupabaseAdmission(
 
   const isSelectRlsError =
     error?.code === '42501' ||
-    (error?.message ?? '').toLowerCase().includes('row-level security');
+    (error?.message ?? '').toLowerCase().includes('row-level security') ||
+    (error?.message ?? '').toLowerCase().includes('permission denied');
 
-  // If existing RLS allows anonymous INSERT without SELECT returning *, retry minimal INSERT
-  // so existing policies remain untouched while still failing cleanly if INSERT itself is rejected.
   if (isSelectRlsError) {
     const minimalRes = await rawSupabase.from('admissions').insert(payload);
     if (!minimalRes.error) {
@@ -259,7 +320,7 @@ export async function insertSupabaseAdmission(
         ok: true,
         data: {
           application: {
-            id: `app-${Date.now()}`,
+            id: '',
             referencePlaceholder: '',
             applicantName: input.studentName,
             age: input.age,
@@ -302,10 +363,19 @@ export async function lookupSupabaseApplicationStatus(
     return { ok: false, error: 'Supabase is not configured.' };
   }
 
-  // Prefer privacy-safe SECURITY DEFINER RPC if deployed
+  const cleanRef = referenceCode.trim();
+  const cleanDigits = contactDigits.replace(/\D/g, '');
+  if (!cleanRef || cleanDigits.length < 7) {
+    return {
+      ok: false,
+      error:
+        'Please enter both your persisted Application Reference ID and the 7+ digit phone/WhatsApp number submitted on your form.',
+    };
+  }
+
   const rpcRes = await rawSupabase.rpc('lookup_application_status', {
-    p_reference_code: referenceCode.trim(),
-    p_contact_digits: contactDigits || '',
+    p_reference_code: cleanRef,
+    p_contact_digits: cleanDigits,
   });
 
   if (!rpcRes.error && Array.isArray(rpcRes.data)) {
@@ -313,32 +383,49 @@ export async function lookupSupabaseApplicationStatus(
     return { ok: true, data: first ? mapAdmissionRow(first, 0) : null };
   }
 
-  // Fallback to direct reference_code lookup if permitted by RLS
+  if (rpcRes.error && !isMissingRpcError(rpcRes.error)) {
+    return {
+      ok: false,
+      error: rpcRes.error.message || 'Unable to verify application status.',
+      schemaMissingHint: isSchemaColumnOrTableError(rpcRes.error.message ?? ''),
+    };
+  }
+
+  // Only works when current session (e.g., signed-in admin) has SELECT permission
   const { data, error } = await rawSupabase
     .from('admissions')
     .select('*')
-    .ilike('reference_code', referenceCode.trim())
+    .ilike('reference_code', cleanRef)
     .limit(1);
 
   if (error) {
     return {
       ok: false,
-      error: `Application lookup failed (${error.message}). Verify lookup_application_status RPC or RLS policy.`,
-      schemaMissingHint: isSchemaColumnOrTableError(error.message),
+      error:
+        'Application status tracking is not enabled in Supabase yet (missing lookup_application_status RPC or reference_code column).',
+      schemaMissingHint: true,
     };
   }
 
   const row = (data?.[0] as Record<string, unknown> | undefined) ?? null;
   if (!row) return { ok: true, data: null };
 
-  const mapped = mapAdmissionRow(row, 0);
-  if (contactDigits) {
-    const storedDigits = mapped.contactPlaceholder.replace(/\D/g, '');
-    if (storedDigits && !storedDigits.endsWith(contactDigits.slice(-7))) {
-      return { ok: true, data: null };
-    }
+  const candidatePhones = [
+    row.whatsapp_number,
+    row.guardian_phone,
+    row.phone,
+    row.student_phone,
+  ]
+    .map((v) => String(v ?? '').replace(/\D/g, ''))
+    .filter((d) => d.length >= 7);
+
+  const last7 = cleanDigits.slice(-7);
+  const matchesContact = candidatePhones.some((digits) => digits.endsWith(last7));
+  if (!matchesContact) {
+    return { ok: true, data: null };
   }
-  return { ok: true, data: mapped };
+
+  return { ok: true, data: mapAdmissionRow(row, 0) };
 }
 
 export async function upsertSupabaseStudent(

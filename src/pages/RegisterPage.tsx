@@ -260,7 +260,9 @@ export function RegisterPage() {
       if (issuedRef) {
         params.set('ref', issuedRef);
       }
-      navigate(`/registration-confirmation?${params.toString()}`);
+      navigate(`/registration-confirmation?${params.toString()}`, {
+        state: { confirmed: true },
+      });
     } finally {
       setIsSubmitting(false);
     }

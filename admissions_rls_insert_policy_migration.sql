@@ -1,30 +1,27 @@
 -- =============================================================================
--- SK TAPE BALL ACADEMY — REVISED ADMISSIONS RLS & GRANTS MIGRATION (UNEXECUTED)
+-- SK TAPE BALL ACADEMY — ADMISSIONS RLS & GRANTS MIGRATION (UNEXECUTED)
 -- =============================================================================
 -- Purpose : 1. Keep RLS enabled on public.admissions.
---           2. Allow anon to INSERT valid pending applications only.
---           3. Block anon SELECT, UPDATE, DELETE, and TRUNCATE.
---           4. Allow admin-only SELECT and UPDATE via public.profiles
---              (verified columns: id UUID, role TEXT = 'admin'), without using
---              the missing public.is_academy_admin() helper.
--- Safety  : Preserves all existing records; no unrelated tables, functions,
---           or storage changes.
+--           2. Restrict anon to INSERT only (revoking all other table grants)
+--              and allow anon to INSERT valid pending applications only.
+--           3. Restrict authenticated to SELECT and UPDATE only (revoking
+--              INSERT, DELETE, TRUNCATE, REFERENCES, and TRIGGER) for verified
+--              admins via public.profiles (id = auth.uid(), role = 'admin').
+-- Safety  : - Preserves all existing records and columns.
+--           - No DROP POLICY statements (pg_policies returned zero rows).
+--           - No invented age limit; minor consent verified from date_of_birth.
+--           - Does not reference missing public.is_academy_admin().
 -- Status  : For review only — DO NOT execute until approved.
 -- =============================================================================
 
 ALTER TABLE public.admissions ENABLE ROW LEVEL SECURITY;
 
--- Table-level privileges: anon gets INSERT only; authenticated gets SELECT/UPDATE only
-REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON TABLE public.admissions FROM anon;
+-- Table-level privileges
+REVOKE ALL ON TABLE public.admissions FROM anon;
 GRANT INSERT ON TABLE public.admissions TO anon;
 
-REVOKE DELETE, TRUNCATE ON TABLE public.admissions FROM authenticated;
+REVOKE INSERT, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.admissions FROM authenticated;
 GRANT SELECT, UPDATE ON TABLE public.admissions TO authenticated;
-
--- Remove prior candidate policy name if re-applied cleanly
-DROP POLICY IF EXISTS admissions_public_insert ON public.admissions;
-DROP POLICY IF EXISTS admissions_admin_select ON public.admissions;
-DROP POLICY IF EXISTS admissions_admin_update ON public.admissions;
 
 -- 1. Public anonymous registration: INSERT valid pending applications only
 CREATE POLICY admissions_public_insert

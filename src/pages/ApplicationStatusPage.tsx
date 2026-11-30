@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
@@ -63,8 +63,9 @@ const STATUS_BADGE_STYLES: Record<
 export function ApplicationStatusPage() {
   useDocumentTitle('Application Status Tracker');
   const { lookupApplication } = useAcademyState();
+  const [searchParams] = useSearchParams();
 
-  const [reference, setReference] = useState('');
+  const [reference, setReference] = useState(() => (searchParams.get('ref') ?? '').trim());
   const [contactPhone, setContactPhone] = useState('');
   const [errors, setErrors] = useState<LookupErrors>({});
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -77,7 +78,10 @@ export function ApplicationStatusPage() {
     if (!reference.trim() || reference.trim().length < 4) {
       nextErrors.reference = 'Please enter your application reference ID (e.g., ADM-26-01001).';
     }
-    if (contactPhone.trim() && !isValidPhoneNumber(contactPhone)) {
+    if (!contactPhone.trim()) {
+      nextErrors.contactPhone =
+        'Enter the phone or WhatsApp number used during registration to verify your lookup.';
+    } else if (!isValidPhoneNumber(contactPhone)) {
       nextErrors.contactPhone = 'Enter a valid phone number (7–15 digits).';
     }
     return nextErrors;
@@ -122,7 +126,7 @@ export function ApplicationStatusPage() {
       pageKey="application-status"
       kicker="Application Tracking"
       title="Track Admission Application"
-      description="Enter your application reference ID from registration to check your current admission review status."
+      description="Enter your persisted application reference ID and the phone or WhatsApp number submitted on your form to check your current admission review status."
       maxWidth="xl"
     >
       <Card padding="lg" className="space-y-6">
@@ -144,7 +148,7 @@ export function ApplicationStatusPage() {
             />
 
             <Input
-              label="Contact Number (Optional Verification)"
+              label="Contact Number (Verification Required)"
               type="tel"
               placeholder="03XX XXXXXXX"
               value={contactPhone}
@@ -156,6 +160,7 @@ export function ApplicationStatusPage() {
                 }
               }}
               error={errors.contactPhone}
+              required
             />
           </div>
 
@@ -195,7 +200,10 @@ export function ApplicationStatusPage() {
               </h2>
               <p className="text-sm leading-relaxed text-[#475569] dark:text-[#B4C4DC]">
                 We could not find an application matching reference{' '}
-                <strong className="text-[#07152C] dark:text-white">{reference.trim()}</strong>. Double-check the reference ID issued when submitting your registration, or contact SK Tape Ball Academy for assistance.
+                <strong className="text-[#07152C] dark:text-white">{reference.trim()}</strong> and
+                the entered contact number. Double-check both the reference ID and the phone or
+                WhatsApp number used during registration, or contact SK Tape Ball Academy for
+                assistance.
               </p>
             </div>
           </div>
