@@ -189,6 +189,9 @@ export function AdminWebsiteContentPage() {
         valuesDraft,
       );
     }
+    if (activeSection.id === 'programs') {
+      fieldsToCheck.push(...Object.values(state.siteSettings.programsDetails));
+    }
     if (activeSection.id === 'admissions') {
       fieldsToCheck.push(...Object.values(state.siteSettings.admissionsDetails));
     }
@@ -625,6 +628,74 @@ export function AdminWebsiteContentPage() {
                     ]}
                     storageFolder="about"
                   />
+                </div>
+              )}
+
+              {activeSection.id === 'programs' && (
+                <div className="space-y-4 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#07152C] dark:text-white">
+                      Programs Page — Training Approach &amp; Unconfirmed Details
+                    </h3>
+                    <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">
+                      Defaults unconfirmed offerings to &ldquo;To be confirmed&rdquo; until confirmed by academy administration.
+                    </p>
+                  </div>
+                  <Textarea
+                    label="Coaching Approach Summary"
+                    value={state.siteSettings.programsDetails.approachSummary}
+                    onChange={(e) =>
+                      updateSiteSettings((prev) => ({
+                        ...prev,
+                        programsDetails: {
+                          ...prev.programsDetails,
+                          approachSummary: e.target.value,
+                        },
+                      }))
+                    }
+                    rows={3}
+                  />
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:items-end">
+                    <Input
+                      label="Individual Progression Plans"
+                      value={state.siteSettings.programsDetails.progressionPlans}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          programsDetails: {
+                            ...prev.programsDetails,
+                            progressionPlans: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Additional Programs & Formats"
+                      value={state.siteSettings.programsDetails.additionalFormats}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          programsDetails: {
+                            ...prev.programsDetails,
+                            additionalFormats: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Hard-Ball Cricket Training"
+                      value={state.siteSettings.programsDetails.hardBallTraining}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          programsDetails: {
+                            ...prev.programsDetails,
+                            hardBallTraining: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </div>
                 </div>
               )}
 

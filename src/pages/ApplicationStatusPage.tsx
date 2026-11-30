@@ -119,6 +119,7 @@ export function ApplicationStatusPage() {
 
   return (
     <AccountPageShell
+      pageKey="application-status"
       kicker="Application Tracking"
       title="Track Admission Application"
       description="Enter your application reference ID from registration to check your current admission review status."

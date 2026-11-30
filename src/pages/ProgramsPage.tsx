@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Activity, Crosshair, Target, Trophy, Zap } from 'lucide-react';
+import {
+  Activity,
+  ArrowRight,
+  ClipboardCheck,
+  Crosshair,
+  Repeat,
+  Target,
+  TrendingUp,
+  Trophy,
+  Zap,
+} from 'lucide-react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import lanesImg from '@/src/assets/images/academy_training_lanes_1795439225599.jpg';
@@ -9,10 +19,12 @@ import fieldingImg from '@/src/assets/images/drill_fielding_agility_179543922673
 import { CONFIRMED_PROGRAM_IDS, useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
-import { sanitizeConfirmedText } from '@/src/utils/validation';
+import { sanitizeConfirmedText, sanitizeEditableCmsText } from '@/src/utils/validation';
 import { PageContainer } from '@/src/components/layout/PageContainer';
+import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
 import { buildMediaTransformStyle, MediaImage } from '@/src/components/ui/MediaImage';
+import { SectionHeader } from '@/src/components/ui/SectionHeader';
 
 interface ConfirmedProgramDefinition {
   id: string;
@@ -21,6 +33,7 @@ interface ConfirmedProgramDefinition {
   legacyDefaultTitle: string;
   description: string;
   legacyDefaultDescriptionPrefix: string;
+  pdfScopeDetail: string;
   imagePath: string;
   imageAlt: string;
   icon: typeof Activity;
@@ -35,6 +48,8 @@ const CONFIRMED_PROGRAMS: ConfirmedProgramDefinition[] = [
     description:
       'Athletic conditioning for stamina, power, speed, mobility, flexibility, and elasticity.',
     legacyDefaultDescriptionPrefix: 'Around 200 structured exercises',
+    pdfScopeDetail:
+      'Targets stamina, power, speed, mobility, flexibility, and elasticity using a wide range of approximately 200 exercises to improve players’ movement and athletic conditioning.',
     imagePath: lanesImg,
     imageAlt: 'Cricket conditioning and fitness drill lanes',
     icon: Activity,
@@ -47,6 +62,8 @@ const CONFIRMED_PROGRAMS: ConfirmedProgramDefinition[] = [
     description:
       'Player assessment and focused practice to develop shot technique, timing, control, and consistency.',
     legacyDefaultDescriptionPrefix: 'Individual strengths and weaknesses assessment',
+    pdfScopeDetail:
+      'Begins with an assessment of each player’s strengths and weaknesses, followed by approximately 20–25 practice methods per shot with repetition to build technique, timing, control, and consistency.',
     imagePath: battingImg,
     imageAlt: 'Tape ball batting stance and shot practice visual',
     icon: Target,
@@ -58,6 +75,8 @@ const CONFIRMED_PROGRAMS: ConfirmedProgramDefinition[] = [
     legacyDefaultTitle: 'Tape Ball Bowling',
     description: 'Drills focused on bowling speed, accuracy, line, and length.',
     legacyDefaultDescriptionPrefix: 'Targeted drills to build raw pace',
+    pdfScopeDetail:
+      'Focuses on improving bowling speed, accuracy, line, and length through specific drills and repeated practice.',
     imagePath: paceImg,
     imageAlt: 'Tape ball bowling delivery and target accuracy visual',
     icon: Zap,
@@ -69,11 +88,34 @@ const CONFIRMED_PROGRAMS: ConfirmedProgramDefinition[] = [
     legacyDefaultTitle: 'Fielding & Catching',
     description: 'Catching and ground-fielding drills for movement, reaction, and control.',
     legacyDefaultDescriptionPrefix: 'Complete fielding routines covering',
+    pdfScopeDetail:
+      'Includes short catches, fast catches, long/high catches, and ground-fielding drills to improve catching, movement, reaction, and control.',
     imagePath: fieldingImg,
     imageAlt: 'Cricket fielding and catching agility visual',
     icon: Crosshair,
   },
 ];
+
+const COACHING_METHOD_STEPS = [
+  {
+    code: '01',
+    icon: ClipboardCheck,
+    title: 'Assess the Player',
+    summary: 'Identify each player’s individual strengths and weaknesses before structuring work.',
+  },
+  {
+    code: '02',
+    icon: Repeat,
+    title: 'Drills & Practice Methods',
+    summary: 'Work on specific technical and conditioning areas through focused repetition.',
+  },
+  {
+    code: '03',
+    icon: TrendingUp,
+    title: 'Progressive Development',
+    summary: 'Build technique, timing, accuracy, control, and athletic consistency over time.',
+  },
+] as const;
 
 export function ProgramsPage() {
   useDocumentTitle('Training Programs');
@@ -90,6 +132,29 @@ export function ProgramsPage() {
   const hasHeroBg = Boolean(programsHeroBgSrc) && !heroBgError;
 
   const academyName = sanitizeConfirmedText(siteSettings.academyName) || 'SK Tape Ball Academy';
+  const locationText =
+    sanitizeConfirmedText(siteSettings.locationText) || 'Sabzazar, Lahore, Pakistan';
+
+  const programsDetails = siteSettings.programsDetails;
+  const approachSummary = sanitizeEditableCmsText(
+    programsDetails?.approachSummary,
+    'A structured, skill-based and repetition-focused approach: assess the player, identify strengths and weaknesses, work on specific areas through drills and practice methods, and develop performance progressively.',
+  );
+
+  const programStatusRows = [
+    {
+      label: 'Individual Training & Progression Plans',
+      value: sanitizeEditableCmsText(programsDetails?.progressionPlans),
+    },
+    {
+      label: 'Additional Formats (Wicketkeeping, All-Rounder, Levels, 1-on-1 & Group)',
+      value: sanitizeEditableCmsText(programsDetails?.additionalFormats),
+    },
+    {
+      label: 'Hard-Ball Cricket Training',
+      value: sanitizeEditableCmsText(programsDetails?.hardBallTraining),
+    },
+  ];
 
   const coreVisiblePrograms = CONFIRMED_PROGRAMS.filter((item) => {
     const cmsRecord = state.programs.find((p) => p.id === item.id);
@@ -194,9 +259,9 @@ export function ProgramsPage() {
         </PageContainer>
       </section>
 
-      {/* Confirmed Program Cards: 4 cols desktop, 2 cols tablet, 1 col mobile */}
-      {visiblePrograms.length > 0 && (
-        <PageContainer className="mt-10 sm:mt-14">
+      <PageContainer className="mt-10 sm:mt-14 space-y-12 sm:space-y-14">
+        {/* Confirmed Program Cards: 4 cols desktop, 2 cols tablet, 1 col mobile */}
+        {visiblePrograms.length > 0 && (
           <section aria-label="Core Training Areas">
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
               {visiblePrograms.map((program, index) => {
@@ -230,6 +295,7 @@ export function ProgramsPage() {
                               alt={program.imageAlt}
                               transform={program.imageTransform}
                               fallbackLabel={program.title}
+                              priority
                               className="h-full w-full"
                             />
                           </div>
@@ -262,8 +328,114 @@ export function ProgramsPage() {
               })}
             </div>
           </section>
-        </PageContainer>
-      )}
+        )}
+
+        {/* Concise Training Approach & Core Program Details (PDF Section 3) */}
+        <section aria-labelledby="training-approach-heading" className="space-y-8">
+          <SectionHeader
+            id="training-approach-heading"
+            kicker="Training Approach & Scope"
+            title="Structured Skill Development"
+            description={approachSummary}
+          />
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            {COACHING_METHOD_STEPS.map((step) => {
+              const StepIcon = step.icon;
+              return (
+                <Card key={step.code} tone="muted" padding="md" className="h-full space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold tracking-wider text-[#C8202B] dark:text-[#D5A83C] tabular-nums">
+                      {step.code}
+                    </span>
+                    <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#07152C] text-[#D5A83C] dark:border dark:border-white/10 dark:bg-[#162B4D]">
+                      <StepIcon className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                  </div>
+                  <h3 className="text-base font-bold tracking-tight text-[#07152C] dark:text-white">
+                    {step.title}
+                  </h3>
+                  <p className="text-sm leading-relaxed text-[#475569] dark:text-[#C8D5E8]">
+                    {step.summary}
+                  </p>
+                </Card>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            {CONFIRMED_PROGRAMS.map((item) => {
+              const AreaIcon = item.icon;
+              return (
+                <Card key={item.id} padding="md" className="h-full space-y-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[#07152C] text-[#D5A83C] dark:border dark:border-white/10 dark:bg-[#162B4D]">
+                      <AreaIcon className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                    <h3 className="text-base font-bold tracking-tight text-[#07152C] dark:text-white">
+                      {item.title}
+                    </h3>
+                  </div>
+                  <p className="text-sm leading-relaxed text-[#475569] dark:text-[#C8D5E8]">
+                    {item.pdfScopeDetail}
+                  </p>
+                </Card>
+              );
+            })}
+          </div>
+
+          <Card padding="lg" className="space-y-4">
+            <div className="space-y-1">
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#C8202B] dark:text-[#D5A83C]">
+                Program Scope &amp; Confirmation Status
+              </p>
+              <h3 className="text-lg font-bold tracking-tight text-[#07152C] dark:text-white">
+                Additional Training Details
+              </h3>
+            </div>
+
+            <dl className="divide-y divide-[#E2E8F0] border-t border-[#E2E8F0] dark:divide-white/10 dark:border-white/10">
+              {programStatusRows.map((row) => (
+                <div
+                  key={row.label}
+                  className="py-3.5 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6"
+                >
+                  <dt className="text-sm font-semibold text-[#07152C] dark:text-white">
+                    {row.label}
+                  </dt>
+                  <dd className="text-sm font-medium text-[#475569] dark:text-[#C8D5E8] sm:text-right shrink-0">
+                    {row.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
+        </section>
+
+        {/* Compact Admissions CTA */}
+        <Card tone="navy" padding="lg">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="max-w-xl space-y-1.5">
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#D5A83C]">
+                Admissions &amp; Onboarding
+              </p>
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white [text-wrap:balance]">
+                Explore Admissions at {academyName}
+              </h2>
+              <p className="text-sm leading-relaxed text-[#C8D5E8]">
+                Review current admission status, registration fields, and onboarding steps for training in {locationText}.
+              </p>
+            </div>
+            <div className="shrink-0">
+              <Button to="/admissions" variant="primary" size="lg" shape="pill">
+                <span>View Admissions</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        </Card>
+      </PageContainer>
     </div>
   );
 }
+

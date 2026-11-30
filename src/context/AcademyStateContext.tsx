@@ -84,6 +84,7 @@ export const PUBLIC_PAGE_HERO_DEFINITIONS: PublicPageHeroDefinition[] = [
   { key: 'fees', label: 'Fees & Plans', path: '/fees' },
   { key: 'faqs', label: 'FAQs', path: '/faqs' },
   { key: 'register', label: 'Player Registration', path: '/register' },
+  { key: 'application-status', label: 'Track Application', path: '/application-status' },
   { key: 'legal', label: 'Policies & Legal', path: '/privacy-policy' },
 ];
 
@@ -131,6 +132,13 @@ export interface FeesCmsDetails {
   dueDatesDiscountsRefund: string;
 }
 
+export interface ProgramsCmsDetails {
+  approachSummary: string;
+  progressionPlans: string;
+  additionalFormats: string;
+  hardBallTraining: string;
+}
+
 export interface AcademySiteSettings {
   academyName: string;
   shortName: string;
@@ -148,6 +156,7 @@ export interface AcademySiteSettings {
   achievementsDetails: AchievementsCmsDetails;
   facilitiesDetails: FacilitiesCmsDetails;
   feesDetails: FeesCmsDetails;
+  programsDetails: ProgramsCmsDetails;
   phone: string;
   whatsappUrlOrNumber: string;
   email: string;
@@ -285,6 +294,13 @@ const DEFAULT_SITE_SETTINGS: AcademySiteSettings = {
     paymentMethods: 'To be confirmed',
     dueDatesDiscountsRefund: 'To be confirmed',
   },
+  programsDetails: {
+    approachSummary:
+      'A structured, skill-based and repetition-focused approach: assess the player, identify strengths and weaknesses, work on specific areas through drills and practice methods, and develop performance progressively.',
+    progressionPlans: 'To be confirmed',
+    additionalFormats: 'To be confirmed',
+    hardBallTraining: 'To be confirmed',
+  },
   phone: '',
   whatsappUrlOrNumber: '',
   email: '',
@@ -306,6 +322,70 @@ const DEFAULT_SITE_SETTINGS: AcademySiteSettings = {
       fit: 'cover',
       posX: 55,
       posY: 65,
+      scale: 1,
+    }),
+    programs: createManagedMedia(
+      'https://images.unsplash.com/photo-1776229705223-d81a45527aa1?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 70, posY: 64, scale: 1 },
+    ),
+    coaches: createManagedMedia(
+      'https://images.unsplash.com/photo-1776229705335-aaeb8f6a6f15?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 68, posY: 32, scale: 1 },
+    ),
+    facilities: createManagedMedia(
+      'https://images.unsplash.com/photo-1771909712577-6101900100fa?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 60, posY: 72, scale: 1 },
+    ),
+    matches: createManagedMedia(
+      'https://images.unsplash.com/photo-1750716413381-1c9a0d94db84?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 62, posY: 45, scale: 1 },
+    ),
+    achievements: createManagedMedia(heroImg, {
+      fit: 'cover',
+      posX: 58,
+      posY: 45,
+      scale: 1,
+    }),
+    gallery: createManagedMedia(
+      'https://images.unsplash.com/photo-1779623283546-2f337cf24c85?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 62, posY: 42, scale: 1 },
+    ),
+    admissions: createManagedMedia(
+      'https://images.unsplash.com/photo-1761757107088-9089fe9ad094?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 64, posY: 42, scale: 1 },
+    ),
+    register: createManagedMedia(
+      'https://images.unsplash.com/photo-1779488389208-fd2dd9550919?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 68, posY: 56, scale: 1 },
+    ),
+    'application-status': createManagedMedia(
+      'https://images.unsplash.com/photo-1761757106344-441482b56693?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 62, posY: 45, scale: 1 },
+    ),
+    schedule: createManagedMedia(
+      'https://images.unsplash.com/photo-1771909713995-d793a0c93660?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 60, posY: 46, scale: 1 },
+    ),
+    fees: createManagedMedia(
+      'https://images.unsplash.com/photo-1690111354184-cceee42df518?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 62, posY: 45, scale: 1 },
+    ),
+    updates: createManagedMedia(
+      'https://images.unsplash.com/photo-1776229705257-dd6d016057e8?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 68, posY: 49, scale: 1 },
+    ),
+    faqs: createManagedMedia(
+      'https://images.unsplash.com/photo-1771909713927-1035f4cabb7e?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 62, posY: 58, scale: 1 },
+    ),
+    contact: createManagedMedia(
+      'https://images.unsplash.com/photo-1771909712748-5fca3eb92cd4?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 60, posY: 48, scale: 1 },
+    ),
+    legal: createManagedMedia(lanesImg, {
+      fit: 'cover',
+      posX: 60,
+      posY: 45,
       scale: 1,
     }),
   },
@@ -915,6 +995,10 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
       feesDetails: {
         ...DEFAULT_SITE_SETTINGS.feesDetails,
         ...(raw.siteSettings?.feesDetails ?? {}),
+      },
+      programsDetails: {
+        ...DEFAULT_SITE_SETTINGS.programsDetails,
+        ...(raw.siteSettings?.programsDetails ?? {}),
       },
       logo: raw.siteSettings?.logo ?? DEFAULT_SITE_SETTINGS.logo,
       heroMedia:

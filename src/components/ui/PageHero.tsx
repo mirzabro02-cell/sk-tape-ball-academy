@@ -32,9 +32,8 @@ function resolvePageKeyFromPath(pathname: string): string | null {
   if (!segment) return null;
   if (segment === 'updates' || segment === 'blog') return 'updates';
   if (segment === 'players') return 'achievements';
-  if (segment === 'registration-confirmation' || segment === 'application-status') {
-    return 'admissions';
-  }
+  if (segment === 'registration-confirmation') return 'admissions';
+  if (segment === 'application-status') return 'application-status';
   if (LEGAL_SEGMENTS.has(segment)) return 'legal';
   return segment;
 }
