@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, Expand, ExternalLink, Image as ImageIcon, Play, X } from 'lucide-react';
+import { Expand, ExternalLink, Image as ImageIcon, Play, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
-import { GALLERY_CATEGORIES, type GalleryCategory } from '@/src/data/activitiesContent';
 import type { AdminMediaItem } from '@/src/types/admin';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
@@ -14,7 +13,6 @@ import { isApprovedGalleryMedia } from '@/src/utils/gallery';
 import { sanitizeConfirmedText, sanitizeExternalUrl } from '@/src/utils/validation';
 import { PageContainer } from '@/src/components/layout/PageContainer';
 import { RevealSection } from '@/src/components/motion/MotionPrimitives';
-import { Button } from '@/src/components/ui/Button';
 import { ImageLightboxModal } from '@/src/components/ui/ImageLightboxModal';
 import { buildMediaTransformStyle, MediaImage } from '@/src/components/ui/MediaImage';
 
@@ -24,7 +22,7 @@ export function GalleryPage() {
   const { siteSettings } = state;
   const prefersReduced = useReducedMotion();
 
-  const [selectedCategory, setSelectedCategory] = useState<'All' | GalleryCategory>('All');
+  const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [lightboxItem, setLightboxItem] = useState<AdminMediaItem | null>(null);
   const [activeVideo, setActiveVideo] = useState<AdminMediaItem | null>(null);
   const [heroBgError, setHeroBgError] = useState(false);
@@ -51,13 +49,12 @@ export function GalleryPage() {
   );
   const hasAnyApprovedMedia = publishedImages.length > 0 || publishedVideos.length > 0;
 
-  const activePhotoCategories = useMemo(
-    () =>
-      GALLERY_CATEGORIES.filter(
-        (cat) => cat === 'All' || publishedImages.some((item) => item.category === cat),
-      ),
-    [publishedImages],
-  );
+  const activePhotoCategories = useMemo(() => {
+    const categoriesWithMedia = Array.from(
+      new Set(publishedImages.map((item) => item.category.trim()).filter(Boolean)),
+    );
+    return categoriesWithMedia.length > 0 ? ['All', ...categoriesWithMedia] : [];
+  }, [publishedImages]);
 
   useEffect(() => {
     if (selectedCategory !== 'All' && !activePhotoCategories.includes(selectedCategory)) {
@@ -179,7 +176,7 @@ export function GalleryPage() {
             </div>
 
             <p className="max-w-lg text-sm sm:text-base lg:text-[17px] leading-relaxed text-[#E2E8F0] drop-shadow-[0_1px_8px_rgba(5,13,27,0.6)]">
-              Approved academy photographs and match highlights published by {academyName}.
+              Approved photographs and video highlights published by {academyName}.
             </p>
           </motion.div>
         </PageContainer>
@@ -188,33 +185,23 @@ export function GalleryPage() {
       <PageContainer className="mt-10 sm:mt-14 space-y-12 sm:space-y-16">
         {!hasAnyApprovedMedia ? (
           <section aria-labelledby="gallery-empty-heading">
-            <div className="rounded-[18px] border border-[#E2E8F0] bg-white px-6 py-10 sm:px-10 sm:py-12 shadow-[var(--shadow-card)] dark:border-white/12 dark:bg-gradient-to-b dark:from-[#102342] dark:to-[#09172E]">
-              <div className="mx-auto flex max-w-lg flex-col items-center text-center space-y-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-[#D5A83C]/45 bg-[#07152C] text-[#D5A83C]">
+            <div className="rounded-[18px] border border-[#E2E8F0] bg-white px-6 py-9 sm:px-10 sm:py-11 shadow-[var(--shadow-card)] dark:border-white/12 dark:bg-gradient-to-b dark:from-[#102342] dark:to-[#09172E]">
+              <div className="mx-auto flex max-w-md flex-col items-center text-center space-y-3.5">
+                <div className="flex h-11 w-11 items-center justify-center rounded-[12px] border border-[#D5A83C]/45 bg-[#07152C] text-[#D5A83C]">
                   <ImageIcon className="h-5 w-5" aria-hidden="true" />
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <h2
                     id="gallery-empty-heading"
-                    className="text-xl font-bold tracking-tight text-[#07152C] dark:text-white"
+                    className="text-lg sm:text-xl font-bold tracking-tight text-[#07152C] dark:text-white"
                   >
                     No Approved Media Published Yet
                   </h2>
                   <p className="text-sm leading-relaxed text-[#475569] dark:text-[#C8D5E8]">
-                    Real training session photographs and match highlights will appear here once
-                    uploaded and published by academy administration.
+                    Real photographs and videos will appear here once uploaded and published by
+                    academy administration.
                   </p>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                  <Button to="/programs" variant="primary" size="md" shape="pill">
-                    <span>Explore Programs</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                  <Button to="/register" variant="outline" size="md" shape="pill">
-                    <span>Register Now</span>
-                  </Button>
                 </div>
               </div>
             </div>
@@ -239,7 +226,7 @@ export function GalleryPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-4">
-                      {activePhotoCategories.length > 2 && (
+                      {activePhotoCategories.length > 1 && (
                         <div
                           role="tablist"
                           aria-label="Filter gallery photos by category"

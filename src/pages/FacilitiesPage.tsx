@@ -1,28 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowRight,
   Building2,
-  CalendarDays,
-  CheckCircle2,
   Dumbbell,
   Expand,
-  ExternalLink,
   HeartPulse,
-  MapPin,
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
-import { CONFIRMED_PROGRAM_IDS, useAcademyState } from '@/src/context/AcademyStateContext';
+import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 import type { AdminFacilityItem } from '@/src/types/admin';
 import { cn } from '@/src/utils/cn';
-import { sanitizeConfirmedText, sanitizeExternalUrl } from '@/src/utils/validation';
+import { sanitizeConfirmedText } from '@/src/utils/validation';
 import { PageContainer } from '@/src/components/layout/PageContainer';
 import { RevealSection } from '@/src/components/motion/MotionPrimitives';
-import { Button } from '@/src/components/ui/Button';
 import { ImageLightboxModal } from '@/src/components/ui/ImageLightboxModal';
 import { buildMediaTransformStyle, MediaImage } from '@/src/components/ui/MediaImage';
 
@@ -60,9 +54,6 @@ export function FacilitiesPage() {
   const academyName = sanitizeConfirmedText(siteSettings.academyName) || 'SK Tape Ball Academy';
   const locationText =
     sanitizeConfirmedText(siteSettings.locationText) || 'Sabzazar, Lahore, Pakistan';
-  const launchedNote =
-    sanitizeConfirmedText(siteSettings.launchedNote) || 'Launched 18 August 2024 in Faisalabad';
-  const safeMapHref = sanitizeExternalUrl(siteSettings.mapUrl);
 
   const confirmedFacilities = useMemo(
     () => state.facilities.filter(isConfirmedFacility),
@@ -77,14 +68,6 @@ export function FacilitiesPage() {
   const facilitiesTextOnly = useMemo(
     () => confirmedFacilities.filter((item) => !item.imagePath?.trim()),
     [confirmedFacilities],
-  );
-
-  const corePrograms = useMemo(
-    () =>
-      state.programs.filter(
-        (program) => CONFIRMED_PROGRAM_IDS.has(program.id) && program.published,
-      ),
-    [state.programs],
   );
 
   const selectedPhotoIndex = selectedFacility
@@ -176,7 +159,7 @@ export function FacilitiesPage() {
             </div>
 
             <p className="max-w-lg text-sm sm:text-base lg:text-[17px] leading-relaxed text-[#E2E8F0] drop-shadow-[0_1px_8px_rgba(5,13,27,0.6)]">
-              Confirmed ground infrastructure and training environment in {locationText}.
+              Confirmed ground infrastructure and player facilities in {locationText}.
             </p>
           </motion.div>
         </PageContainer>
@@ -184,115 +167,28 @@ export function FacilitiesPage() {
 
       <PageContainer className="mt-10 sm:mt-14 space-y-12 sm:space-y-16">
         {confirmedFacilities.length === 0 ? (
-          <>
-            <section aria-labelledby="facilities-empty-heading">
-              <div className="rounded-[18px] border border-[#E2E8F0] bg-white px-6 py-10 sm:px-10 sm:py-12 shadow-[var(--shadow-card)] dark:border-white/12 dark:bg-gradient-to-b dark:from-[#102342] dark:to-[#09172E]">
-                <div className="mx-auto flex max-w-lg flex-col items-center text-center space-y-4">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-[#D5A83C]/45 bg-[#07152C] text-[#D5A83C]">
-                    <Building2 className="h-5 w-5" aria-hidden="true" />
-                  </div>
-
-                  <div className="space-y-2">
-                    <h2
-                      id="facilities-empty-heading"
-                      className="text-xl font-bold tracking-tight text-[#07152C] dark:text-white"
-                    >
-                      Facility Details Pending Confirmation
-                    </h2>
-                    <p className="text-sm leading-relaxed text-[#475569] dark:text-[#C8D5E8]">
-                      Verified ground, practice net, equipment, and player amenity details will
-                      appear here once confirmed and published by academy administration.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                    <Button to="/contact" variant="primary" size="md" shape="pill">
-                      <span>Contact Academy</span>
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Button>
-                    <Button to="/register" variant="outline" size="md" shape="pill">
-                      <span>Register Now</span>
-                    </Button>
-                  </div>
+          <section aria-labelledby="facilities-empty-heading">
+            <div className="rounded-[18px] border border-[#E2E8F0] bg-white px-6 py-9 sm:px-10 sm:py-11 shadow-[var(--shadow-card)] dark:border-white/12 dark:bg-gradient-to-b dark:from-[#102342] dark:to-[#09172E]">
+              <div className="mx-auto flex max-w-md flex-col items-center text-center space-y-3.5">
+                <div className="flex h-11 w-11 items-center justify-center rounded-[12px] border border-[#D5A83C]/45 bg-[#07152C] text-[#D5A83C]">
+                  <Building2 className="h-5 w-5" aria-hidden="true" />
                 </div>
-              </div>
-            </section>
 
-            {/* PDF-Confirmed Ground Location & Training Areas Context */}
-            <section aria-labelledby="confirmed-context-heading" className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <div className="lg:col-span-6 rounded-[18px] border border-[#E2E8F0] bg-white p-6 sm:p-8 space-y-5 shadow-[var(--shadow-card)] dark:border-white/12 dark:bg-[#0F213B] dark:shadow-none">
                 <div className="space-y-1.5">
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#C8202B] dark:text-[#D5A83C]">
-                    Operating Ground
-                  </p>
                   <h2
-                    id="confirmed-context-heading"
-                    className="text-xl font-bold text-[#07152C] dark:text-white"
+                    id="facilities-empty-heading"
+                    className="text-lg sm:text-xl font-bold tracking-tight text-[#07152C] dark:text-white"
                   >
-                    Academy Location
+                    Facility Details Pending Confirmation
                   </h2>
-                </div>
-
-                <div className="space-y-3 border-t border-[#E2E8F0] pt-4 text-sm text-[#475569] dark:border-white/10 dark:text-[#B4C4DC]">
-                  <p className="flex items-start gap-2.5">
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#C8202B] dark:text-[#D5A83C]" aria-hidden="true" />
-                    <span>
-                      <strong className="text-[#07152C] dark:text-white">Current Location:</strong>{' '}
-                      {locationText}
-                    </span>
+                  <p className="text-sm leading-relaxed text-[#475569] dark:text-[#C8D5E8]">
+                    Confirmed facility details for {locationText} will appear here once published by
+                    academy administration.
                   </p>
-                  <p className="flex items-start gap-2.5">
-                    <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-[#9A6F0C] dark:text-[#D5A83C]" aria-hidden="true" />
-                    <span>{launchedNote}</span>
-                  </p>
-                </div>
-
-                {safeMapHref && (
-                  <div className="pt-1">
-                    <a
-                      href={safeMapHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 rounded-full bg-[#D5A83C] px-5 py-2.5 text-xs font-semibold text-[#050D1B] hover:bg-[#E1B63E]"
-                    >
-                      <span>Open Ground Directions</span>
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    </a>
-                  </div>
-                )}
-              </div>
-
-              <div className="lg:col-span-6 rounded-[18px] border border-[#E2E8F0] bg-white p-6 sm:p-8 space-y-5 shadow-[var(--shadow-card)] dark:border-white/12 dark:bg-[#0F213B] dark:shadow-none">
-                <div className="space-y-1.5">
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#C8202B] dark:text-[#D5A83C]">
-                    Confirmed Coaching Areas
-                  </p>
-                  <h2 className="text-xl font-bold text-[#07152C] dark:text-white">
-                    Structured Training Focus
-                  </h2>
-                </div>
-
-                <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 border-t border-[#E2E8F0] pt-4 text-sm text-[#334155] dark:border-white/10 dark:text-[#C8D5E8]">
-                  {(corePrograms.length > 0
-                    ? corePrograms.map((p) => p.title)
-                    : ['Fitness', 'Tape Ball Batting', 'Tape Ball Bowling', 'Fielding']
-                  ).map((label) => (
-                    <li key={label} className="flex items-center gap-2 font-medium">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[#D5A83C]" aria-hidden="true" />
-                      <span>{label}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="pt-1">
-                  <Button to="/programs" variant="outline" size="sm" shape="pill">
-                    <span>Explore Programs</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Button>
                 </div>
               </div>
-            </section>
-          </>
+            </div>
+          </section>
         ) : (
           <>
             {/* Alternating 2-Column Architectural Rows for Confirmed Facilities With Uploaded Photos */}
@@ -428,44 +324,6 @@ export function FacilitiesPage() {
                 </section>
               </RevealSection>
             )}
-
-            {/* Compact Confirmed Location & Enquiry Band */}
-            <section
-              aria-label="Ground inquiries"
-              className="rounded-[18px] border border-[#E2E8F0] bg-gradient-to-br from-[#07152C] via-[#0F213B] to-[#050D1B] p-6 sm:p-8 text-white dark:border-white/12"
-            >
-              <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-1.5">
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#D5A83C]">
-                    {locationText}
-                  </p>
-                  <h2 className="text-xl sm:text-2xl font-bold text-white">
-                    Questions About Ground Access or Admissions?
-                  </h2>
-                  <p className="text-sm text-[#C8D5E8]">
-                    {launchedNote}. Contact our academy desk or submit an online application.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 shrink-0">
-                  {safeMapHref && (
-                    <a
-                      href={safeMapHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex h-11 items-center gap-2 rounded-full border border-white/25 px-5 text-xs font-semibold text-white hover:bg-white/10"
-                    >
-                      <span>Open Map</span>
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    </a>
-                  )}
-                  <Button to="/contact" variant="primary" size="md" shape="pill">
-                    <span>Contact Us</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                </div>
-              </div>
-            </section>
           </>
         )}
       </PageContainer>

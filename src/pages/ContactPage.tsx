@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   AlertCircle,
-  CheckCircle2,
   Clock,
   ExternalLink,
+  Info,
   Mail,
   MapPin,
   Phone,
@@ -15,6 +15,7 @@ import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 import {
+  containsUnsafeHtml,
   isValidEmailAddress,
   isValidPhoneNumber,
   sanitizeConfirmedText,
@@ -54,8 +55,7 @@ export function ContactPage() {
 
   const [form, setForm] = useState<ContactFormState>(INITIAL_CONTACT);
   const [errors, setErrors] = useState<ContactErrors>({});
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submittedName, setSubmittedName] = useState<string | null>(null);
+  const [deliveryUnavailableNotice, setDeliveryUnavailableNotice] = useState(false);
   const [heroBgError, setHeroBgError] = useState(false);
 
   const contactHeroBg = siteSettings.pageHeroBackgrounds?.contact;
@@ -94,8 +94,8 @@ export function ContactPage() {
         return next;
       });
     }
-    if (submittedName) {
-      setSubmittedName(null);
+    if (deliveryUnavailableNotice) {
+      setDeliveryUnavailableNotice(false);
     }
   }
 
@@ -125,20 +125,28 @@ export function ContactPage() {
       nextErrors.message = 'Please enter a message of at least 10 characters.';
     }
 
+    if (
+      containsUnsafeHtml([
+        form.fullName,
+        form.email,
+        form.phone,
+        form.subject,
+        form.message,
+      ])
+    ) {
+      nextErrors.message = 'HTML tags (< or >) are not permitted.';
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
-      setSubmittedName(null);
+      setDeliveryUnavailableNotice(false);
       return;
     }
 
     setErrors({});
-    setIsSubmitting(true);
-
-    window.setTimeout(() => {
-      setIsSubmitting(false);
-      setSubmittedName(form.fullName.trim());
-      setForm(INITIAL_CONTACT);
-    }, 300);
+    // No backend enquiry endpoint or email delivery service is configured yet;
+    // leave the user's message intact and show a truthful delivery status notice.
+    setDeliveryUnavailableNotice(true);
   }
 
   return (
@@ -214,8 +222,7 @@ export function ContactPage() {
             </div>
 
             <p className="max-w-lg text-sm sm:text-base lg:text-[17px] leading-relaxed text-[#E2E8F0] drop-shadow-[0_1px_8px_rgba(5,13,27,0.6)]">
-              Reach out regarding training programs, coaching, leagues, or admissions in{' '}
-              {locationText}.
+              Academy enquiry form and confirmed location details in {locationText}.
             </p>
           </motion.div>
         </PageContainer>
@@ -229,21 +236,16 @@ export function ContactPage() {
               aria-labelledby="contact-form-heading"
               className="lg:col-span-7 rounded-[18px] border border-[#E2E8F0] bg-white p-6 sm:p-9 shadow-[var(--shadow-card)] dark:border-white/12 dark:bg-[#0F213B] dark:shadow-none"
             >
-              <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#E2E8F0] pb-5 dark:border-white/10">
-                <div className="space-y-1">
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#C8202B] dark:text-[#D5A83C]">
-                    Enquiry Form
-                  </p>
-                  <h2
-                    id="contact-form-heading"
-                    className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#07152C] dark:text-white"
-                  >
-                    Send an Enquiry
-                  </h2>
-                </div>
-                <Button to="/register" variant="outline" size="sm" shape="pill">
-                  Register Now
-                </Button>
+              <div className="border-b border-[#E2E8F0] pb-5 space-y-1 dark:border-white/10">
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#C8202B] dark:text-[#D5A83C]">
+                  Enquiry Form
+                </p>
+                <h2
+                  id="contact-form-heading"
+                  className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#07152C] dark:text-white"
+                >
+                  Send an Enquiry
+                </h2>
               </div>
 
               <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
@@ -305,33 +307,26 @@ export function ContactPage() {
                   </div>
                 )}
 
-                {submittedName && (
+                {deliveryUnavailableNotice && (
                   <div
                     role="status"
-                    className="rounded-[12px] border border-[#07152C]/20 bg-[#F4F6FA] p-4 space-y-1.5 dark:border-white/15 dark:bg-[#07152C]"
+                    className="rounded-[12px] border border-[#D5A83C]/45 bg-[#FFFBEB] p-4 space-y-1.5 dark:border-[#D5A83C]/35 dark:bg-[#07152C]"
                   >
                     <div className="flex items-center gap-2 text-sm font-bold text-[#07152C] dark:text-white">
-                      <CheckCircle2 className="h-4 w-4 text-[#D5A83C]" aria-hidden="true" />
-                      <span>Enquiry Prepared</span>
+                      <Info className="h-4 w-4 shrink-0 text-[#9A6F0C] dark:text-[#D5A83C]" aria-hidden="true" />
+                      <span>Online Enquiry Submission Not Yet Connected</span>
                     </div>
                     <p className="text-xs leading-relaxed text-[#475569] dark:text-[#C8D5E8]">
-                      Thank you,{' '}
-                      <strong className="text-[#07152C] dark:text-white">{submittedName}</strong>.
-                      For immediate admissions intake or program enrollment, you may also submit the{' '}
-                      <Link
-                        to="/register"
-                        className="font-semibold text-[#07152C] underline dark:text-[#D5A83C]"
-                      >
-                        Register Now
-                      </Link>{' '}
-                      application form directly.
+                      Your form entries are valid, but this website does not currently have a
+                      configured backend enquiry endpoint or email delivery service, so your message
+                      was not sent or saved.
                     </p>
                   </div>
                 )}
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <Button type="submit" variant="primary" size="lg" disabled={isSubmitting}>
-                    {isSubmitting ? 'Submitting...' : 'Send Enquiry'}
+                  <Button type="submit" variant="primary" size="lg">
+                    Send Enquiry
                   </Button>
                   <Button
                     type="button"
@@ -340,7 +335,7 @@ export function ContactPage() {
                     onClick={() => {
                       setForm(INITIAL_CONTACT);
                       setErrors({});
-                      setSubmittedName(null);
+                      setDeliveryUnavailableNotice(false);
                     }}
                   >
                     Clear
@@ -349,11 +344,10 @@ export function ContactPage() {
               </form>
             </section>
 
-            {/* Right Column (5 cols): Architectural Location Frame + Confirmed Channels */}
+            {/* Right Column (5 cols): Architectural Location Frame + Confirmed Admin Channels */}
             <aside aria-label="Confirmed academy details" className="lg:col-span-5 flex flex-col gap-5">
-              {/* Architectural Location Map Frame */}
+              {/* Architectural Location Frame */}
               <div className="relative overflow-hidden rounded-[18px] border border-[#E2E8F0] bg-[#F4F6FA] px-6 py-8 text-center dark:border-white/12 dark:bg-[#07152C]">
-                {/* Coordinate crosshairs */}
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-[#07152C]/[0.07] dark:bg-white/[0.06]"
@@ -362,7 +356,6 @@ export function ContactPage() {
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-[#07152C]/[0.07] dark:bg-white/[0.06]"
                 />
-                {/* Corner ticks */}
                 <span
                   aria-hidden="true"
                   className="pointer-events-none absolute top-3 left-3 h-2.5 w-2.5 border-t-2 border-l-2 border-[#D5A83C]/70"
@@ -379,7 +372,7 @@ export function ContactPage() {
 
                   <div className="space-y-1">
                     <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.18em] text-[#9A6F0C] dark:text-[#D5A83C]">
-                      Operating Ground
+                      Operating Location
                     </p>
                     <p className="text-base font-bold text-[#07152C] dark:text-white">
                       {locationText}
@@ -387,7 +380,7 @@ export function ContactPage() {
                     <p className="text-xs text-[#475569] dark:text-[#B4C4DC]">{launchedNote}</p>
                   </div>
 
-                  {safeMapHref ? (
+                  {safeMapHref && (
                     <a
                       href={safeMapHref}
                       target="_blank"
@@ -397,27 +390,23 @@ export function ContactPage() {
                       <span>Open Google Maps</span>
                       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                     </a>
-                  ) : (
-                    <p className="text-[11px] text-[#64748B] dark:text-[#9EB2CE]">
-                      Exact ground map pin will appear once published.
-                    </p>
                   )}
                 </div>
               </div>
 
-              {/* Confirmed Channel Cards */}
+              {/* Confirmed Channel Blocks (Missing fields remain strictly hidden) */}
               <div className="space-y-3.5">
                 <ChannelBlock
                   icon={<MapPin className="h-4 w-4 text-[#D5A83C]" aria-hidden="true" />}
-                  kicker="Channel 01 / Location"
-                  title="Sabzazar Ground Area"
+                  kicker="Location"
+                  title="Operating Area"
                   detail={locationText}
                 />
 
                 {cleanPhone && (
                   <ChannelBlock
                     icon={<Phone className="h-4 w-4 text-[#D5A83C]" aria-hidden="true" />}
-                    kicker="Channel 02 / Phone"
+                    kicker="Phone"
                     title="Academy Telephone"
                   >
                     <a
@@ -432,7 +421,7 @@ export function ContactPage() {
                 {cleanEmail && (
                   <ChannelBlock
                     icon={<Mail className="h-4 w-4 text-[#D5A83C]" aria-hidden="true" />}
-                    kicker="Channel 03 / Correspondence"
+                    kicker="Email"
                     title="Official Email"
                   >
                     <a
@@ -456,7 +445,7 @@ export function ContactPage() {
                 {whatsappHref && (
                   <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-4 space-y-2.5 dark:border-white/12 dark:bg-[#0F213B]">
                     <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.16em] text-[#64748B] dark:text-[#9EB2CE]">
-                      Direct Messaging
+                      WhatsApp
                     </p>
                     <WhatsAppCta variant="banner" />
                   </div>
@@ -486,8 +475,8 @@ export function ContactPage() {
 
                 {!cleanPhone && !cleanEmail && !whatsappHref && (
                   <p className="rounded-[14px] border border-[#E2E8F0] bg-[#F4F6FA] px-4 py-3.5 text-xs leading-relaxed text-[#475569] dark:border-white/12 dark:bg-[#0F213B] dark:text-[#C8D5E8]">
-                    Official phone, WhatsApp, and email channels appear here once confirmed in Admin
-                    Settings. Online enquiries and admissions remain open daily.
+                    Additional contact channels such as phone, WhatsApp, email, and training hours
+                    will appear here once published by academy administration.
                   </p>
                 )}
               </div>
@@ -500,11 +489,11 @@ export function ContactPage() {
 }
 
 interface ChannelBlockProps {
-  icon: React.ReactNode;
+  icon: ReactNode;
   kicker: string;
   title: string;
   detail?: string;
-  children?: React.ReactNode;
+  children?: ReactNode;
 }
 
 function ChannelBlock({ icon, kicker, title, detail, children }: ChannelBlockProps) {
