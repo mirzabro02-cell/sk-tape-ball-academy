@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { isVerifiedPublishedMatch, sanitizeVerifiedMatchField } from '@/src/utils/matches';
+import { PageContainer } from '@/src/components/layout/PageContainer';
 import { RevealSection } from '@/src/components/motion/MotionPrimitives';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -19,23 +20,46 @@ export function MatchDetailPage() {
 
   if (!match) {
     return (
-      <Card className="mx-auto max-w-xl text-center space-y-4" padding="lg">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#C8202B] dark:text-[#D5A52B]">
-          Match Not Found
-        </p>
-        <h1 className="text-2xl font-bold text-[#07152C] dark:text-white">
-          Requested Match or Event Unavailable
-        </h1>
-        <p className="text-sm text-[#475569] dark:text-[#B4C4DC]">
-          The requested fixture or match record could not be found. Return to the Matches &amp; Results page to view published academy activities.
-        </p>
-        <div className="pt-2 flex justify-center">
-          <Button to="/matches" variant="primary">
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to Matches &amp; Results</span>
-          </Button>
-        </div>
-      </Card>
+      <div>
+        <PageHero
+          pageKey="matches"
+          breadcrumbs={[
+            { label: 'Home', to: '/' },
+            { label: 'Matches & Results', to: '/matches' },
+            { label: 'Match Unavailable' },
+          ]}
+          kicker="Matches & Results"
+          title="Match Not Found"
+          description="The requested fixture or match record is unavailable or not currently published."
+          actions={
+            <Button to="/matches" variant="primary" size="lg" shape="pill">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Matches &amp; Results</span>
+            </Button>
+          }
+        />
+
+        <PageContainer className="mt-10 sm:mt-14">
+          <Card className="mx-auto max-w-xl text-center space-y-4" padding="lg">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#C8202B] dark:text-[#D5A52B]">
+              Match Not Found
+            </p>
+            <h2 className="text-2xl font-bold text-[#07152C] dark:text-white">
+              Requested Match or Event Unavailable
+            </h2>
+            <p className="text-sm text-[#475569] dark:text-[#B4C4DC]">
+              The requested fixture or match record could not be found. Return to the Matches &amp;
+              Results page to view published academy activities.
+            </p>
+            <div className="pt-2 flex justify-center">
+              <Button to="/matches" variant="primary">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>Back to Matches &amp; Results</span>
+              </Button>
+            </div>
+          </Card>
+        </PageContainer>
+      </div>
     );
   }
 
@@ -44,7 +68,7 @@ export function MatchDetailPage() {
   const resultSummary = sanitizeVerifiedMatchField(match.resultSummary);
 
   return (
-    <div className="space-y-12 sm:space-y-16">
+    <div>
       <PageHero
         pageKey="matches"
         breadcrumbs={[
@@ -60,10 +84,10 @@ export function MatchDetailPage() {
         }
         actions={
           <>
-            <Button to="/register" variant="primary" size="lg">
+            <Button to="/register" variant="primary" size="lg" shape="pill">
               Register Now
             </Button>
-            <Button to="/matches" variant="outlineLight" size="lg">
+            <Button to="/matches" variant="outlineLight" size="lg" shape="pill">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Matches &amp; Results</span>
             </Button>
@@ -71,6 +95,7 @@ export function MatchDetailPage() {
         }
       />
 
+      <PageContainer className="mt-10 sm:mt-14 space-y-12 sm:space-y-16">
       <RevealSection>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Card className="lg:col-span-5 space-y-4" padding="lg">
@@ -159,6 +184,7 @@ export function MatchDetailPage() {
         secondaryLabel="Contact Desk"
         secondaryTo="/contact"
       />
+      </PageContainer>
     </div>
   );
 }

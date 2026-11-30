@@ -4,6 +4,7 @@ import { CONFIRMED_PROGRAM_IDS, useAcademyState } from '@/src/context/AcademySta
 import { TRAINING_PROGRAMS_DATA, type TrainingProgramDetail } from '@/src/data/academyInfo';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { ProgramCard } from '@/src/components/academy/ProgramCard';
+import { PageContainer } from '@/src/components/layout/PageContainer';
 import { RevealSection } from '@/src/components/motion/MotionPrimitives';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -70,23 +71,46 @@ export function ProgramDetailPage() {
 
   if (!program) {
     return (
-      <Card className="mx-auto max-w-xl text-center space-y-4" padding="lg">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#C8202B] dark:text-[#D5A52B]">
-          Program Not Found
-        </p>
-        <h1 className="text-2xl font-bold text-[#07152C] dark:text-white">
-          Requested Training Program Unavailable
-        </h1>
-        <p className="text-sm text-[#475569] dark:text-[#B4C4DC]">
-          The program path you entered does not match an active training track. Return to the programs directory to view active training programs.
-        </p>
-        <div className="pt-2 flex justify-center">
-          <Button to="/programs" variant="primary">
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to All Programs</span>
-          </Button>
-        </div>
-      </Card>
+      <div>
+        <PageHero
+          pageKey="programs"
+          breadcrumbs={[
+            { label: 'Home', to: '/' },
+            { label: 'Programs', to: '/programs' },
+            { label: 'Unavailable' },
+          ]}
+          kicker="Training Programs"
+          title="Program Not Found"
+          description="The requested training program is not active or could not be found."
+          actions={
+            <Button to="/programs" variant="primary" size="lg" shape="pill">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>All Programs</span>
+            </Button>
+          }
+        />
+
+        <PageContainer className="mt-10 sm:mt-14">
+          <Card className="mx-auto max-w-xl text-center space-y-4" padding="lg">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#C8202B] dark:text-[#D5A52B]">
+              Program Not Found
+            </p>
+            <h2 className="text-2xl font-bold text-[#07152C] dark:text-white">
+              Requested Training Program Unavailable
+            </h2>
+            <p className="text-sm text-[#475569] dark:text-[#B4C4DC]">
+              The program path you entered does not match an active training track. Return to the
+              programs directory to view active training programs.
+            </p>
+            <div className="pt-2 flex justify-center">
+              <Button to="/programs" variant="primary">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>Back to All Programs</span>
+              </Button>
+            </div>
+          </Card>
+        </PageContainer>
+      </div>
     );
   }
 
@@ -108,8 +132,9 @@ export function ProgramDetailPage() {
     program.suitablePlayers.length > 0 || program.trainingApproach.length > 0;
 
   return (
-    <div className="space-y-14 sm:space-y-16">
+    <div>
       <PageHero
+        pageKey="programs"
         breadcrumbs={[
           { label: 'Home', to: '/' },
           { label: 'Programs', to: '/programs' },
@@ -120,13 +145,13 @@ export function ProgramDetailPage() {
         description={program.introduction}
         actions={
           <>
-            <Button to="/register" variant="primary" size="lg">
+            <Button to="/register" variant="primary" size="lg" shape="pill">
               Register for This Program
             </Button>
-            <Button to="/fees" variant="outlineLight" size="lg">
+            <Button to="/fees" variant="outlineLight" size="lg" shape="pill">
               Fees &amp; Plans
             </Button>
-            <Button to="/programs" variant="outlineLight" size="lg">
+            <Button to="/programs" variant="outlineLight" size="lg" shape="pill">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>All Programs</span>
             </Button>
@@ -159,6 +184,7 @@ export function ProgramDetailPage() {
         }
       />
 
+      <PageContainer className="mt-10 sm:mt-14 space-y-14 sm:space-y-16">
       {hasDetailLists && (
         <RevealSection>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -293,6 +319,7 @@ export function ProgramDetailPage() {
         secondaryLabel="Training Schedule"
         secondaryTo="/schedule"
       />
+      </PageContainer>
     </div>
   );
 }

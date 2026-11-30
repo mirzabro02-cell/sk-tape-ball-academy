@@ -135,4 +135,10 @@ export function sanitizeConfirmedText(value?: string | null): string {
   return trimmed;
 }
 
-
+export function sanitizeEditableCmsText(
+  value?: string | null,
+  fallback = 'To be confirmed',
+): string {
+  const trimmed = (value ?? '').replace(/[<>]/g, '').trim();
+  return trimmed || fallback;
+}

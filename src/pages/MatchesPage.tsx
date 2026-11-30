@@ -131,7 +131,7 @@ export function MatchesPage() {
           </div>
         )}
 
-        <PageContainer className="relative z-10 flex min-h-[340px] sm:min-h-[420px] lg:min-h-[460px] items-center py-12 sm:py-16 lg:py-20">
+        <PageContainer className="relative z-10 flex min-h-[300px] sm:min-h-[360px] lg:min-h-[400px] items-center py-10 sm:py-14">
           <motion.div
             initial={prefersReduced ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -153,7 +153,7 @@ export function MatchesPage() {
 
             <h1
               id="matches-hero-heading"
-              className="font-display text-4xl sm:text-5xl lg:text-[4rem] font-extrabold uppercase leading-[0.95] tracking-tight text-white [text-wrap:balance] drop-shadow-[0_2px_14px_rgba(5,13,27,0.65)]"
+              className="font-display text-4xl sm:text-5xl lg:text-[3.75rem] font-extrabold uppercase leading-[0.95] tracking-tight text-white [text-wrap:balance] drop-shadow-[0_2px_14px_rgba(5,13,27,0.65)]"
             >
               Matches &amp; Results
             </h1>

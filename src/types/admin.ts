@@ -210,6 +210,14 @@ export interface AdminBlogPost {
   updatedLabel: string;
 }
 
+export interface AdminFaqItem {
+  id: string;
+  category: string;
+  question: string;
+  answer: string;
+  published: boolean;
+}
+
 export interface AdminWebsiteContentSection {
   id: string;
   label: string;

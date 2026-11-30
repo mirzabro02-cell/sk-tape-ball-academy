@@ -16,7 +16,9 @@ import {
   isValidEmailAddress,
   isValidPhoneNumber,
   sanitizeConfirmedText,
+  sanitizeEditableCmsText,
 } from '@/src/utils/validation';
+import { PageContainer } from '@/src/components/layout/PageContainer';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
 import { Input } from '@/src/components/ui/Input';
@@ -262,30 +264,40 @@ export function RegisterPage() {
     }
   }
 
+  const registerSection = state.websiteSections.find((s) => s.id === 'register');
+  const heroKicker = sanitizeEditableCmsText(registerSection?.subheadline, 'Academy Admissions');
+  const heroTitle = sanitizeEditableCmsText(registerSection?.headline, 'Student Registration');
+  const heroDescription = sanitizeEditableCmsText(
+    registerSection?.bodyNotes,
+    'Complete student, guardian, and training preferences below to submit an admission application for SK Tape Ball Academy.',
+  );
+
   return (
-    <div className="space-y-10 sm:space-y-12">
+    <div>
       <PageHero
+        pageKey="register"
         breadcrumbs={[
           { label: 'Home', to: '/' },
           { label: 'Admissions', to: '/admissions' },
           { label: 'Student Registration' },
         ]}
-        kicker="Academy Admissions"
-        title="Student Registration Form"
-        description="Complete student, guardian, and training preferences below to submit an admission application for SK Tape Ball Academy."
+        kicker={heroKicker}
+        title={heroTitle}
+        description={heroDescription}
         actions={
           <>
-            <Button to="/admissions" variant="outlineLight" size="lg">
+            <Button to="/admissions" variant="outlineLight" size="lg" shape="pill">
               View Admissions Guide
             </Button>
-            <Button to="/application-status" variant="outlineLight" size="lg">
+            <Button to="/application-status" variant="outlineLight" size="lg" shape="pill">
               Track Application
             </Button>
           </>
         }
       />
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-8">
+      <PageContainer className="mt-10 sm:mt-14">
+        <form onSubmit={handleSubmit} noValidate className="space-y-8">
         {/* Section 1: Student Information */}
         <Card padding="lg" className="space-y-6">
           <div className="border-b border-[#E2E8F0] pb-4 dark:border-white/10">
@@ -628,7 +640,8 @@ export function RegisterPage() {
             </div>
           </div>
         </Card>
-      </form>
+        </form>
+      </PageContainer>
     </div>
   );
 }

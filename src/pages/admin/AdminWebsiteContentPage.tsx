@@ -25,7 +25,7 @@ import {
 } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { useScrollLock } from '@/src/hooks/useScrollLock';
-import type { AdminFacilityItem, AdminWebsiteContentSection } from '@/src/types/admin';
+import type { AdminFacilityItem, AdminFaqItem, AdminWebsiteContentSection } from '@/src/types/admin';
 import { createManagedMedia } from '@/src/types/media';
 import { containsUnsafeHtml } from '@/src/utils/validation';
 import { AdminPageHeader, AdminStatusBadge } from '@/src/components/admin/AdminPrimitives';
@@ -46,8 +46,14 @@ const SECTION_TO_PAGE_KEY: Record<string, string> = {
   achievements: 'achievements',
   gallery: 'gallery',
   facilities: 'facilities',
+  admissions: 'admissions',
+  schedule: 'schedule',
+  fees: 'fees',
+  faqs: 'faqs',
+  register: 'register',
   blog: 'updates',
   contact: 'contact',
+  footer: 'legal',
 };
 
 const FACILITY_CATEGORY_OPTIONS: { value: AdminFacilityItem['category']; label: string }[] = [
@@ -60,14 +66,15 @@ const FACILITY_CATEGORY_OPTIONS: { value: AdminFacilityItem['category']; label: 
 export function AdminWebsiteContentPage() {
   useDocumentTitle('Website Content Management');
   const { showToast } = useAdminToast();
-  const { state, setWebsiteSections, setFacilities, updateSiteSettings } = useAcademyState();
+  const { state, setWebsiteSections, setFacilities, setFaqs, updateSiteSettings } = useAcademyState();
 
   const sections = state.websiteSections;
   const [selectedId, setSelectedId] = useState(sections[0]?.id ?? 'hero');
-  const [selectedHeroPageKey, setSelectedHeroPageKey] = useState('coaches');
+  const [selectedHeroPageKey, setSelectedHeroPageKey] = useState('admissions');
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [valuesDraft, setValuesDraft] = useState(state.siteSettings.aboutValues.join(', '));
   const [editingFacilityId, setEditingFacilityId] = useState<string | null>(null);
+  const [editingFaqId, setEditingFaqId] = useState<string | null>(null);
 
   useEffect(() => {
     setValuesDraft(state.siteSettings.aboutValues.join(', '));
@@ -138,6 +145,32 @@ export function AdminWebsiteContentPage() {
     showToast('Facility Removed', 'Facility item deleted from CMS.', 'warning');
   }
 
+  function addFaqItem() {
+    const newId = `faq-${Date.now()}`;
+    const newItem: AdminFaqItem = {
+      id: newId,
+      category: 'Admissions',
+      question: 'New Academy Question',
+      answer: 'To be confirmed',
+      published: true,
+    };
+    setFaqs((prev) => [...prev, newItem]);
+    setEditingFaqId(newId);
+    showToast('FAQ Added', 'Update the question, answer, and publish toggle.');
+  }
+
+  function updateFaqItem(id: string, patch: Partial<AdminFaqItem>) {
+    setFaqs((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  }
+
+  function deleteFaqItem(id: string) {
+    setFaqs((prev) => prev.filter((item) => item.id !== id));
+    if (editingFaqId === id) {
+      setEditingFaqId(null);
+    }
+    showToast('FAQ Removed', 'Question removed from FAQs.', 'warning');
+  }
+
   function saveCurrentSection(publish = false) {
     if (!activeSection) return;
     const fieldsToCheck = [
@@ -156,9 +189,27 @@ export function AdminWebsiteContentPage() {
         valuesDraft,
       );
     }
+    if (activeSection.id === 'admissions') {
+      fieldsToCheck.push(...Object.values(state.siteSettings.admissionsDetails));
+    }
+    if (activeSection.id === 'schedule') {
+      fieldsToCheck.push(...Object.values(state.siteSettings.scheduleDetails));
+    }
+    if (activeSection.id === 'achievements') {
+      fieldsToCheck.push(...Object.values(state.siteSettings.achievementsDetails));
+    }
     if (activeSection.id === 'facilities') {
+      fieldsToCheck.push(state.siteSettings.facilitiesDetails.availabilityStatus);
       for (const item of state.facilities) {
         fieldsToCheck.push(item.title, item.description);
+      }
+    }
+    if (activeSection.id === 'fees') {
+      fieldsToCheck.push(...Object.values(state.siteSettings.feesDetails));
+    }
+    if (activeSection.id === 'faqs') {
+      for (const faq of state.faqs) {
+        fieldsToCheck.push(faq.category, faq.question, faq.answer);
       }
     }
 
@@ -577,8 +628,572 @@ export function AdminWebsiteContentPage() {
                 </div>
               )}
 
+              {activeSection.id === 'admissions' && (
+                <div className="space-y-4 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#07152C] dark:text-white">
+                      Admissions Page Details (Editable Fields)
+                    </h3>
+                    <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">
+                      Defaults to &ldquo;To be confirmed&rdquo; until confirmed by academy administration.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Input
+                      label="Who Can Join"
+                      value={state.siteSettings.admissionsDetails.whoCanJoin}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          admissionsDetails: {
+                            ...prev.admissionsDetails,
+                            whoCanJoin: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Minimum & Maximum Age"
+                      value={state.siteSettings.admissionsDetails.ageRange}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          admissionsDetails: {
+                            ...prev.admissionsDetails,
+                            ageRange: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Age Groups / Categories"
+                      value={state.siteSettings.admissionsDetails.ageGroups}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          admissionsDetails: {
+                            ...prev.admissionsDetails,
+                            ageGroups: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Previous Experience Policy"
+                      value={state.siteSettings.admissionsDetails.previousExperience}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          admissionsDetails: {
+                            ...prev.admissionsDetails,
+                            previousExperience: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Trial Session Availability"
+                      value={state.siteSettings.admissionsDetails.trialSessions}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          admissionsDetails: {
+                            ...prev.admissionsDetails,
+                            trialSessions: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Required Documents"
+                      value={state.siteSettings.admissionsDetails.requiredDocuments}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          admissionsDetails: {
+                            ...prev.admissionsDetails,
+                            requiredDocuments: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Who Receives Applications"
+                      value={state.siteSettings.admissionsDetails.whoReceivesApplications}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          admissionsDetails: {
+                            ...prev.admissionsDetails,
+                            whoReceivesApplications: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Who Confirms Admission"
+                      value={state.siteSettings.admissionsDetails.whoConfirmsAdmission}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          admissionsDetails: {
+                            ...prev.admissionsDetails,
+                            whoConfirmsAdmission: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </div>
+                  <Textarea
+                    label="Eligibility & Safety Requirements"
+                    value={state.siteSettings.admissionsDetails.eligibilitySafety}
+                    onChange={(e) =>
+                      updateSiteSettings((prev) => ({
+                        ...prev,
+                        admissionsDetails: {
+                          ...prev.admissionsDetails,
+                          eligibilitySafety: e.target.value,
+                        },
+                      }))
+                    }
+                    rows={2}
+                  />
+                  <Textarea
+                    label="Admission Process"
+                    value={state.siteSettings.admissionsDetails.admissionProcess}
+                    onChange={(e) =>
+                      updateSiteSettings((prev) => ({
+                        ...prev,
+                        admissionsDetails: {
+                          ...prev.admissionsDetails,
+                          admissionProcess: e.target.value,
+                        },
+                      }))
+                    }
+                    rows={2}
+                  />
+                </div>
+              )}
+
+              {activeSection.id === 'schedule' && (
+                <div className="space-y-4 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#07152C] dark:text-white">
+                      Schedule &amp; Ground Details (Editable Fields)
+                    </h3>
+                    <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">
+                      Leave as &ldquo;To be confirmed&rdquo; until official batch timings and ground details are finalized.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Input
+                      label="Training Days"
+                      value={state.siteSettings.scheduleDetails.trainingDays}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          scheduleDetails: {
+                            ...prev.scheduleDetails,
+                            trainingDays: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Morning & Evening Timings"
+                      value={state.siteSettings.scheduleDetails.morningEveningTimings}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          scheduleDetails: {
+                            ...prev.scheduleDetails,
+                            morningEveningTimings: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Other Batch Timings"
+                      value={state.siteSettings.scheduleDetails.otherBatchTimings}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          scheduleDetails: {
+                            ...prev.scheduleDetails,
+                            otherBatchTimings: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Max Students per Batch"
+                      value={state.siteSettings.scheduleDetails.maxStudentsPerBatch}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          scheduleDetails: {
+                            ...prev.scheduleDetails,
+                            maxStudentsPerBatch: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Session Duration"
+                      value={state.siteSettings.scheduleDetails.sessionDuration}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          scheduleDetails: {
+                            ...prev.scheduleDetails,
+                            sessionDuration: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Exact Venue / Ground Address"
+                      value={state.siteSettings.scheduleDetails.exactVenueAddress}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          scheduleDetails: {
+                            ...prev.scheduleDetails,
+                            exactVenueAddress: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Ground Ownership"
+                      value={state.siteSettings.scheduleDetails.groundOwnership}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          scheduleDetails: {
+                            ...prev.scheduleDetails,
+                            groundOwnership: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Seasonal Schedule Changes"
+                      value={state.siteSettings.scheduleDetails.seasonalChanges}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          scheduleDetails: {
+                            ...prev.scheduleDetails,
+                            seasonalChanges: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeSection.id === 'achievements' && (
+                <div className="space-y-4 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#07152C] dark:text-white">
+                      Achievements &amp; Competitions Status
+                    </h3>
+                    <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">
+                      Manage the verified summary and confirmation statuses shown on /achievements.
+                    </p>
+                  </div>
+                  <Textarea
+                    label="Leagues & Tournaments Overview"
+                    value={state.siteSettings.achievementsDetails.leaguesOverview}
+                    onChange={(e) =>
+                      updateSiteSettings((prev) => ({
+                        ...prev,
+                        achievementsDetails: {
+                          ...prev.achievementsDetails,
+                          leaguesOverview: e.target.value,
+                        },
+                      }))
+                    }
+                    rows={3}
+                  />
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <Input
+                      label="Academy Records & Awards"
+                      value={state.siteSettings.achievementsDetails.recordsStatus}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          achievementsDetails: {
+                            ...prev.achievementsDetails,
+                            recordsStatus: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Player Stories & Honours"
+                      value={state.siteSettings.achievementsDetails.playerStoriesStatus}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          achievementsDetails: {
+                            ...prev.achievementsDetails,
+                            playerStoriesStatus: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Affiliations & Partnerships"
+                      value={state.siteSettings.achievementsDetails.partnershipsStatus}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          achievementsDetails: {
+                            ...prev.achievementsDetails,
+                            partnershipsStatus: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeSection.id === 'fees' && (
+                <div className="space-y-4 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#07152C] dark:text-white">
+                        Fees &amp; Plans Configuration
+                      </h3>
+                      <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">
+                        Unconfirmed fee details default to &ldquo;To be confirmed&rdquo; publicly on /fees.
+                      </p>
+                    </div>
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#07152C] dark:text-[#E2E8F0] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={state.siteSettings.showPublicFees}
+                        onChange={(e) =>
+                          updateSiteSettings((prev) => ({
+                            ...prev,
+                            showPublicFees: e.target.checked,
+                          }))
+                        }
+                        className="h-4 w-4 accent-[#D5A52B]"
+                      />
+                      <span>Display Active Fee Packages on /fees</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Input
+                      label="Public Fee Display Policy"
+                      value={state.siteSettings.feesDetails.publicFeeDisplayNote}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          feesDetails: {
+                            ...prev.feesDetails,
+                            publicFeeDisplayNote: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Admission Fee"
+                      value={state.siteSettings.feesDetails.admissionFee}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          feesDetails: {
+                            ...prev.feesDetails,
+                            admissionFee: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Monthly Fees & Packages"
+                      value={state.siteSettings.feesDetails.monthlyAndPackages}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          feesDetails: {
+                            ...prev.feesDetails,
+                            monthlyAndPackages: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Trial Class Fee"
+                      value={state.siteSettings.feesDetails.trialClassFee}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          feesDetails: {
+                            ...prev.feesDetails,
+                            trialClassFee: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Accepted Payment Methods"
+                      value={state.siteSettings.feesDetails.paymentMethods}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          feesDetails: {
+                            ...prev.feesDetails,
+                            paymentMethods: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                    <Input
+                      label="Due Dates, Discounts & Refunds"
+                      value={state.siteSettings.feesDetails.dueDatesDiscountsRefund}
+                      onChange={(e) =>
+                        updateSiteSettings((prev) => ({
+                          ...prev,
+                          feesDetails: {
+                            ...prev.feesDetails,
+                            dueDatesDiscountsRefund: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeSection.id === 'faqs' && (
+                <div className="space-y-4 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#07152C] dark:text-white">
+                        Frequently Asked Questions ({state.faqs.length})
+                      </h3>
+                      <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">
+                        Manage verified Q&amp;A entries displayed publicly on /faqs.
+                      </p>
+                    </div>
+                    <Button type="button" variant="primary" size="sm" onClick={addFaqItem}>
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Add FAQ</span>
+                    </Button>
+                  </div>
+
+                  <div className="space-y-3">
+                    {state.faqs.map((faq) => {
+                      const isExpanded = editingFaqId === faq.id;
+                      return (
+                        <div
+                          key={faq.id}
+                          className="rounded-[14px] border border-[#E2E8F0] bg-[#F5F7FA]/60 p-4 space-y-3 dark:border-white/10 dark:bg-[#07152C]/60"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#9EB2CE]">
+                                {faq.category}
+                              </p>
+                              <p className="text-sm font-bold text-[#07152C] dark:text-white truncate">
+                                {faq.question}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <AdminStatusBadge
+                                label={faq.published ? 'Published' : 'Hidden'}
+                                variant={faq.published ? 'success' : 'neutral'}
+                              />
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  updateFaqItem(faq.id, { published: !faq.published })
+                                }
+                              >
+                                {faq.published ? (
+                                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                                ) : (
+                                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                )}
+                                <span>{faq.published ? 'Hide' : 'Publish'}</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => setEditingFaqId(isExpanded ? null : faq.id)}
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{isExpanded ? 'Close' : 'Edit'}</span>
+                              </Button>
+                              <button
+                                type="button"
+                                onClick={() => deleteFaqItem(faq.id)}
+                                aria-label={`Delete FAQ ${faq.question}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#C8202B]/30 text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/35 dark:text-[#FCA5A5] cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="space-y-3 border-t border-[#E2E8F0] pt-3 dark:border-white/10">
+                              <Input
+                                label="Category"
+                                value={faq.category}
+                                onChange={(e) =>
+                                  updateFaqItem(faq.id, { category: e.target.value })
+                                }
+                              />
+                              <Input
+                                label="Question"
+                                value={faq.question}
+                                onChange={(e) =>
+                                  updateFaqItem(faq.id, { question: e.target.value })
+                                }
+                              />
+                              <Textarea
+                                label="Answer"
+                                value={faq.answer}
+                                onChange={(e) =>
+                                  updateFaqItem(faq.id, { answer: e.target.value })
+                                }
+                                rows={3}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {activeSection.id === 'facilities' && (
                 <div className="space-y-4 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  <Input
+                    label="Facilities Availability Status (Shown when no facility item is published)"
+                    value={state.siteSettings.facilitiesDetails.availabilityStatus}
+                    onChange={(e) =>
+                      updateSiteSettings((prev) => ({
+                        ...prev,
+                        facilitiesDetails: {
+                          ...prev.facilitiesDetails,
+                          availabilityStatus: e.target.value,
+                        },
+                      }))
+                    }
+                  />
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h3 className="text-sm font-bold text-[#07152C] dark:text-white">
@@ -903,8 +1518,8 @@ export function AdminWebsiteContentPage() {
                 <Button type="button" variant="outlineLight" size="sm" onClick={() => setPreviewModalOpen(false)}>
                   Close Preview
                 </Button>
-                <Button to={activeSection.id === 'about' ? '/about' : '/'} variant="primary" size="sm">
-                  {activeSection.id === 'about' ? 'Open Live About Page' : 'Open Live Homepage'}
+                <Button to={activePageHeroDef?.path ?? '/'} variant="primary" size="sm">
+                  Open Live {activePageHeroDef?.label ?? 'Homepage'}
                 </Button>
               </div>
             </div>

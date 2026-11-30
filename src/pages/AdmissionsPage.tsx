@@ -1,142 +1,193 @@
-import { ArrowRight, CheckCircle2, ClipboardList, ShieldCheck } from 'lucide-react';
-import { ADMISSIONS_PAGE_CONTENT } from '@/src/data/admissionsContent';
+import { ArrowRight, ClipboardList, ShieldCheck } from 'lucide-react';
+import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
-import { RevealSection, StaggerGrid, StaggerItem } from '@/src/components/motion/MotionPrimitives';
+import { sanitizeConfirmedText, sanitizeEditableCmsText } from '@/src/utils/validation';
+import { PageContainer } from '@/src/components/layout/PageContainer';
+import { RevealSection } from '@/src/components/motion/MotionPrimitives';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
-import { CtaBanner } from '@/src/components/ui/CtaBanner';
-import { FaqAccordion } from '@/src/components/ui/FaqAccordion';
 import { PageHero } from '@/src/components/ui/PageHero';
 import { SectionHeader } from '@/src/components/ui/SectionHeader';
 
+const REGISTRATION_FIELDS_SUMMARY = [
+  'Student full name and date of birth',
+  'City / area and optional contact details',
+  'Parent or guardian name, relationship, and phone / WhatsApp (required for under-18 applicants)',
+  'Preferred training program, prior cricket experience, and preferred batch window',
+  'Privacy consent and optional separate photography consent',
+] as const;
+
 export function AdmissionsPage() {
   useDocumentTitle('Admissions');
+  const { state } = useAcademyState();
+  const { siteSettings, websiteSections } = state;
+
+  const section = websiteSections.find((s) => s.id === 'admissions');
+  const kicker = sanitizeEditableCmsText(section?.subheadline, 'Admissions & Registration Guide');
+  const title = sanitizeEditableCmsText(section?.headline, 'Admissions');
+  const description = sanitizeEditableCmsText(
+    section?.bodyNotes,
+    'Admission requirements, application details, and registration access for SK Tape Ball Academy in Sabzazar, Lahore.',
+  );
+
+  const locationText =
+    sanitizeConfirmedText(siteSettings.locationText) || 'Sabzazar, Lahore, Pakistan';
+  const details = siteSettings.admissionsDetails;
+
+  const eligibilityFields = [
+    { label: 'Who Can Join', value: sanitizeEditableCmsText(details.whoCanJoin) },
+    { label: 'Minimum & Maximum Age', value: sanitizeEditableCmsText(details.ageRange) },
+    { label: 'Age Groups / Categories', value: sanitizeEditableCmsText(details.ageGroups) },
+    {
+      label: 'Previous Experience Policy',
+      value: sanitizeEditableCmsText(details.previousExperience),
+    },
+    {
+      label: 'Eligibility & Safety Requirements',
+      value: sanitizeEditableCmsText(details.eligibilitySafety),
+    },
+  ];
+
+  const processFields = [
+    { label: 'Admission Process', value: sanitizeEditableCmsText(details.admissionProcess) },
+    { label: 'Trial Session Availability', value: sanitizeEditableCmsText(details.trialSessions) },
+    { label: 'Required Documents', value: sanitizeEditableCmsText(details.requiredDocuments) },
+    {
+      label: 'Who Receives Applications',
+      value: sanitizeEditableCmsText(details.whoReceivesApplications),
+    },
+    {
+      label: 'Who Confirms Admission',
+      value: sanitizeEditableCmsText(details.whoConfirmsAdmission),
+    },
+  ];
 
   return (
-    <div className="space-y-14 sm:space-y-16">
+    <div>
       <PageHero
+        pageKey="admissions"
         breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Admissions' }]}
-        kicker={ADMISSIONS_PAGE_CONTENT.kicker}
-        title={ADMISSIONS_PAGE_CONTENT.title}
-        description={ADMISSIONS_PAGE_CONTENT.description}
+        kicker={kicker}
+        title={title}
+        description={description}
         actions={
           <>
-            <Button to="/register" variant="primary" size="lg">
+            <Button to="/register" variant="primary" size="lg" shape="pill">
               <span>Apply Now (Register)</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Button>
-            <Button to="/application-status" variant="outlineLight" size="lg">
+            <Button to="/application-status" variant="outlineLight" size="lg" shape="pill">
               Track Application
             </Button>
           </>
         }
       />
 
-      {/* Admission Process Steps */}
-      <RevealSection>
-        <section aria-labelledby="admission-steps-heading" className="space-y-8">
-          <SectionHeader
-            id="admission-steps-heading"
-            kicker="Step-by-Step Pathway"
-            title="Admission Process"
-            description="From online registration to skill baseline review, batch placement, and ground onboarding."
-          />
+      <PageContainer className="mt-10 sm:mt-14 space-y-12 sm:space-y-14">
+        <RevealSection>
+          <section aria-labelledby="admissions-details-heading" className="space-y-8">
+            <SectionHeader
+              id="admissions-details-heading"
+              kicker="Eligibility & Process"
+              title="Admissions Overview"
+              description={`Official eligibility standards and admission procedures for ${locationText}.`}
+            />
 
-          <StaggerGrid className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {ADMISSIONS_PAGE_CONTENT.steps.map((item) => (
-              <StaggerItem key={item.step}>
-                <Card padding="lg" className="h-full space-y-3">
-                  <span className="inline-block font-mono text-xs font-bold tracking-wider text-[#C8202B] dark:text-[#D5A52B]">
-                    Step {item.step}
-                  </span>
-                  <h3 className="text-lg font-bold text-[#07152C] dark:text-white">{item.title}</h3>
-                  <p className="text-sm leading-relaxed text-[#475569] dark:text-[#B4C4DC]">
-                    {item.description}
-                  </p>
-                </Card>
-              </StaggerItem>
-            ))}
-          </StaggerGrid>
-        </section>
-      </RevealSection>
-
-      {/* Eligibility & Required Information */}
-      <RevealSection>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className="lg:col-span-6 space-y-5" padding="lg">
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="h-5 w-5 text-[#D5A52B]" aria-hidden="true" />
-              <h2 className="text-xl font-bold text-[#07152C] dark:text-white">
-                Eligibility Standards
-              </h2>
-            </div>
-
-            <div className="divide-y divide-[#E2E8F0] border-t border-[#E2E8F0] dark:divide-white/10 dark:border-white/10">
-              {ADMISSIONS_PAGE_CONTENT.eligibilityStandards.map((item) => (
-                <div key={item.title} className="py-4 space-y-1">
-                  <h3 className="text-sm font-bold text-[#07152C] dark:text-white">{item.title}</h3>
-                  <p className="text-sm leading-relaxed text-[#475569] dark:text-[#B4C4DC]">
-                    {item.detail}
-                  </p>
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <Card className="lg:col-span-6 space-y-5" padding="lg">
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className="h-5 w-5 text-[#D5A83C]" aria-hidden="true" />
+                  <h2 className="text-xl font-bold text-[#07152C] dark:text-white">
+                    Students &amp; Eligibility
+                  </h2>
                 </div>
-              ))}
+
+                <dl className="divide-y divide-[#E2E8F0] border-t border-[#E2E8F0] dark:divide-white/10 dark:border-white/10">
+                  {eligibilityFields.map((item) => (
+                    <div
+                      key={item.label}
+                      className="py-3.5 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4"
+                    >
+                      <dt className="text-sm font-semibold text-[#07152C] dark:text-white">
+                        {item.label}
+                      </dt>
+                      <dd className="text-sm text-[#475569] dark:text-[#C8D5E8] sm:text-right">
+                        {item.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </Card>
+
+              <Card className="lg:col-span-6 space-y-5" padding="lg">
+                <div className="flex items-center gap-2.5">
+                  <ClipboardList className="h-5 w-5 text-[#D5A83C]" aria-hidden="true" />
+                  <h2 className="text-xl font-bold text-[#07152C] dark:text-white">
+                    Process &amp; Trial Booking
+                  </h2>
+                </div>
+
+                <dl className="divide-y divide-[#E2E8F0] border-t border-[#E2E8F0] dark:divide-white/10 dark:border-white/10">
+                  {processFields.map((item) => (
+                    <div
+                      key={item.label}
+                      className="py-3.5 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4"
+                    >
+                      <dt className="text-sm font-semibold text-[#07152C] dark:text-white">
+                        {item.label}
+                      </dt>
+                      <dd className="text-sm text-[#475569] dark:text-[#C8D5E8] sm:text-right">
+                        {item.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </Card>
             </div>
-          </Card>
+          </section>
+        </RevealSection>
 
-          <Card tone="navy" className="lg:col-span-6 space-y-5" padding="lg">
-            <div className="flex items-center gap-2.5">
-              <ClipboardList className="h-5 w-5 text-[#D9A52E]" aria-hidden="true" />
-              <h2 className="text-xl font-bold text-white">Required Information</h2>
-            </div>
-            <p className="text-sm text-[#B4C4DC]">
-              Prepare the following details before completing the student registration form:
-            </p>
-            <ul className="space-y-3 border-t border-white/10 pt-4">
-              {ADMISSIONS_PAGE_CONTENT.requiredInformation.map((req) => (
-                <li key={req} className="flex items-start gap-2.5 text-sm text-[#E2E8F0]">
-                  <CheckCircle2
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[#D5A52B]"
-                    aria-hidden="true"
-                  />
-                  <span>{req}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="pt-2">
-              <Button to="/admission-policy" variant="outlineLight" size="sm">
-                Read Admission Policy
-              </Button>
-            </div>
-          </Card>
-        </div>
-      </RevealSection>
+        <RevealSection>
+          <section aria-labelledby="registration-fields-heading">
+            <Card tone="navy" padding="lg" className="space-y-5">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#D5A83C]">
+                    Online Registration
+                  </p>
+                  <h2
+                    id="registration-fields-heading"
+                    className="text-xl font-bold text-white"
+                  >
+                    Information Collected on the Registration Form
+                  </h2>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <Button to="/admission-policy" variant="outlineLight" size="sm" shape="pill">
+                    Admission Policy
+                  </Button>
+                  <Button to="/register" variant="primary" size="sm" shape="pill">
+                    <span>Open Form</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
 
-      {/* Frequently Asked Admission Questions */}
-      <RevealSection>
-        <section aria-labelledby="admission-faqs-heading" className="space-y-6">
-          <SectionHeader
-            id="admission-faqs-heading"
-            kicker="Common Questions"
-            title="Frequently Asked Admission Questions"
-            action={
-              <Button to="/faqs" variant="outline">
-                View All FAQs
-              </Button>
-            }
-          />
-
-          <FaqAccordion items={ADMISSIONS_PAGE_CONTENT.admissionFaqs} />
-        </section>
-      </RevealSection>
-
-      <CtaBanner
-        title="Ready to Apply for Admission?"
-        description="Complete the student registration form or explore our training fees and batch plans."
-        primaryLabel="Apply Now"
-        primaryTo="/register"
-        secondaryLabel="View Fees & Membership"
-        secondaryTo="/fees"
-      />
+              <ul className="grid grid-cols-1 gap-2.5 border-t border-white/10 pt-4 sm:grid-cols-2">
+                {REGISTRATION_FIELDS_SUMMARY.map((item) => (
+                  <li key={item} className="flex items-start gap-2.5 text-sm text-[#E2E8F0]">
+                    <span
+                      aria-hidden="true"
+                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#D5A83C]"
+                    />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          </section>
+        </RevealSection>
+      </PageContainer>
     </div>
   );
 }

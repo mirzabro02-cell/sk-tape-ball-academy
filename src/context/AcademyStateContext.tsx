@@ -28,6 +28,7 @@ import type {
   AdminBlogPost,
   AdminCoach,
   AdminFacilityItem,
+  AdminFaqItem,
   AdminFeePackage,
   AdminFeeRecord,
   AdminMatch,
@@ -72,18 +73,63 @@ export const PUBLIC_PAGE_HERO_DEFINITIONS: PublicPageHeroDefinition[] = [
   { key: 'about', label: 'About Us', path: '/about' },
   { key: 'programs', label: 'Training Programs', path: '/programs' },
   { key: 'coaches', label: 'Coaches', path: '/coaches' },
-  { key: 'matches', label: 'Matches & Events', path: '/matches' },
+  { key: 'matches', label: 'Matches & Results', path: '/matches' },
   { key: 'achievements', label: 'Achievements', path: '/achievements' },
   { key: 'gallery', label: 'Gallery', path: '/gallery' },
   { key: 'updates', label: 'Updates & News', path: '/updates' },
   { key: 'contact', label: 'Contact Us', path: '/contact' },
   { key: 'admissions', label: 'Admissions', path: '/admissions' },
-  { key: 'schedule', label: 'Batches & Schedule', path: '/schedule' },
+  { key: 'schedule', label: 'Schedule', path: '/schedule' },
   { key: 'facilities', label: 'Facilities', path: '/facilities' },
   { key: 'fees', label: 'Fees & Plans', path: '/fees' },
   { key: 'faqs', label: 'FAQs', path: '/faqs' },
   { key: 'register', label: 'Player Registration', path: '/register' },
+  { key: 'legal', label: 'Policies & Legal', path: '/privacy-policy' },
 ];
+
+export interface AdmissionsCmsDetails {
+  whoCanJoin: string;
+  ageRange: string;
+  ageGroups: string;
+  previousExperience: string;
+  eligibilitySafety: string;
+  admissionProcess: string;
+  trialSessions: string;
+  requiredDocuments: string;
+  whoReceivesApplications: string;
+  whoConfirmsAdmission: string;
+}
+
+export interface ScheduleCmsDetails {
+  trainingDays: string;
+  morningEveningTimings: string;
+  otherBatchTimings: string;
+  maxStudentsPerBatch: string;
+  sessionDuration: string;
+  exactVenueAddress: string;
+  groundOwnership: string;
+  seasonalChanges: string;
+}
+
+export interface AchievementsCmsDetails {
+  leaguesOverview: string;
+  recordsStatus: string;
+  playerStoriesStatus: string;
+  partnershipsStatus: string;
+}
+
+export interface FacilitiesCmsDetails {
+  availabilityStatus: string;
+}
+
+export interface FeesCmsDetails {
+  publicFeeDisplayNote: string;
+  admissionFee: string;
+  monthlyAndPackages: string;
+  trialClassFee: string;
+  paymentMethods: string;
+  dueDatesDiscountsRefund: string;
+}
 
 export interface AcademySiteSettings {
   academyName: string;
@@ -97,6 +143,11 @@ export interface AcademySiteSettings {
   aboutMission: string;
   aboutVision: string;
   aboutValues: string[];
+  admissionsDetails: AdmissionsCmsDetails;
+  scheduleDetails: ScheduleCmsDetails;
+  achievementsDetails: AchievementsCmsDetails;
+  facilitiesDetails: FacilitiesCmsDetails;
+  feesDetails: FeesCmsDetails;
   phone: string;
   whatsappUrlOrNumber: string;
   email: string;
@@ -130,6 +181,7 @@ export interface AcademyPersistedState {
   achievements: AdminAchievement[];
   gallery: AdminMediaItem[];
   facilities: AdminFacilityItem[];
+  faqs: AdminFaqItem[];
   testimonials: AdminTestimonial[];
   blogPosts: AdminBlogPost[];
   students: AdminStudent[];
@@ -141,7 +193,7 @@ export interface AcademyPersistedState {
 }
 
 const STORAGE_KEY = 'sk_academy_site_state_v1';
-const CURRENT_CONTENT_CLEANUP_VERSION = 1;
+const CURRENT_CONTENT_CLEANUP_VERSION = 2;
 
 export const CONFIRMED_PROGRAM_IDS = new Set([
   'prog-fitness',
@@ -193,6 +245,46 @@ const DEFAULT_SITE_SETTINGS: AcademySiteSettings = {
     'Commitment',
     'Equal Opportunity',
   ],
+  admissionsDetails: {
+    whoCanJoin: 'To be confirmed',
+    ageRange: 'To be confirmed',
+    ageGroups: 'To be confirmed',
+    previousExperience: 'To be confirmed',
+    eligibilitySafety: 'To be confirmed',
+    admissionProcess: 'To be confirmed',
+    trialSessions: 'To be confirmed',
+    requiredDocuments: 'To be confirmed',
+    whoReceivesApplications: 'To be confirmed',
+    whoConfirmsAdmission: 'To be confirmed',
+  },
+  scheduleDetails: {
+    trainingDays: 'To be confirmed',
+    morningEveningTimings: 'To be confirmed',
+    otherBatchTimings: 'To be confirmed',
+    maxStudentsPerBatch: 'To be confirmed',
+    sessionDuration: 'To be confirmed',
+    exactVenueAddress: 'To be confirmed',
+    groundOwnership: 'To be confirmed',
+    seasonalChanges: 'To be confirmed',
+  },
+  achievementsDetails: {
+    leaguesOverview:
+      'The academy has organized and promoted multiple tape-ball leagues and tournaments, including SK Academy leagues and single-wicket events.',
+    recordsStatus: 'To be confirmed',
+    playerStoriesStatus: 'To be confirmed',
+    partnershipsStatus: 'To be confirmed',
+  },
+  facilitiesDetails: {
+    availabilityStatus: 'To be confirmed',
+  },
+  feesDetails: {
+    publicFeeDisplayNote: 'To be confirmed',
+    admissionFee: 'To be confirmed',
+    monthlyAndPackages: 'To be confirmed',
+    trialClassFee: 'To be confirmed',
+    paymentMethods: 'To be confirmed',
+    dueDatesDiscountsRefund: 'To be confirmed',
+  },
   phone: '',
   whatsappUrlOrNumber: '',
   email: '',
@@ -519,10 +611,11 @@ const DEFAULT_WEBSITE_SECTIONS: AdminWebsiteContentSection[] = [
   {
     id: 'achievements',
     label: 'Achievements',
-    headline: 'Player Milestones & Academy Honors',
-    subheadline: 'Verified tournament and squad milestones appear automatically once published',
-    ctaLabel: 'View Achievements',
-    bodyNotes: 'Controls public milestones on /achievements.',
+    headline: 'Achievements',
+    subheadline: 'Honors & Milestones',
+    ctaLabel: '',
+    bodyNotes:
+      'Leagues, tournaments, single-wicket events, and verified academy honors managed by SK Tape Ball Academy.',
     lastUpdatedLabel: 'Published',
     visible: true,
     published: true,
@@ -530,10 +623,10 @@ const DEFAULT_WEBSITE_SECTIONS: AdminWebsiteContentSection[] = [
   {
     id: 'gallery',
     label: 'Gallery',
-    headline: 'Training Ground & Session Gallery',
-    subheadline: 'Manage published photos and video clips with custom crop and positioning',
+    headline: 'Gallery',
+    subheadline: 'Approved Academy Media',
     ctaLabel: 'Open Gallery',
-    bodyNotes: 'Controls public photo and video cards on /gallery.',
+    bodyNotes: 'Approved photographs and video highlights published by SK Tape Ball Academy.',
     lastUpdatedLabel: 'Published',
     visible: true,
     published: true,
@@ -541,10 +634,70 @@ const DEFAULT_WEBSITE_SECTIONS: AdminWebsiteContentSection[] = [
   {
     id: 'facilities',
     label: 'Facilities',
-    headline: 'Training Ground & Facilities',
-    subheadline: 'Sabzazar, Lahore · Confirmed facilities and practice spaces managed by Admin',
+    headline: 'Facilities',
+    subheadline: 'Training Ground & Infrastructure',
     ctaLabel: 'View Facilities',
-    bodyNotes: 'Controls confirmed facility items displayed publicly on /facilities.',
+    bodyNotes: 'Confirmed ground infrastructure and player facilities in Sabzazar, Lahore, Pakistan.',
+    lastUpdatedLabel: 'Published',
+    visible: true,
+    published: true,
+  },
+  {
+    id: 'admissions',
+    label: 'Admissions Page',
+    headline: 'Admissions',
+    subheadline: 'Admissions & Registration Guide',
+    ctaLabel: 'Register Now',
+    bodyNotes:
+      'Admission requirements, application details, and registration access for SK Tape Ball Academy in Sabzazar, Lahore.',
+    lastUpdatedLabel: 'Published',
+    visible: true,
+    published: true,
+  },
+  {
+    id: 'schedule',
+    label: 'Schedule Page',
+    headline: 'Schedule',
+    subheadline: 'Batches & Training Timings',
+    ctaLabel: 'Register Now',
+    bodyNotes:
+      'Training days, batch timings, session duration, and venue information for SK Tape Ball Academy.',
+    lastUpdatedLabel: 'Published',
+    visible: true,
+    published: true,
+  },
+  {
+    id: 'fees',
+    label: 'Fees & Plans Page',
+    headline: 'Fees & Plans',
+    subheadline: 'Membership & Fee Structure',
+    ctaLabel: 'Register Now',
+    bodyNotes:
+      'Academy fee details, packages, and payment policies published by SK Tape Ball Academy.',
+    lastUpdatedLabel: 'Published',
+    visible: true,
+    published: true,
+  },
+  {
+    id: 'faqs',
+    label: 'FAQs Page',
+    headline: 'Frequently Asked Questions',
+    subheadline: 'Help & Academy Information',
+    ctaLabel: '',
+    bodyNotes:
+      'Confirmed academy details and answers covering admissions, training programs, matches, and policies.',
+    lastUpdatedLabel: 'Published',
+    visible: true,
+    published: true,
+  },
+  {
+    id: 'register',
+    label: 'Registration Page',
+    headline: 'Student Registration',
+    subheadline: 'Academy Admissions',
+    ctaLabel: 'Submit Application',
+    bodyNotes:
+      'Submit student, guardian, and training details below for admission review by SK Tape Ball Academy.',
     lastUpdatedLabel: 'Published',
     visible: true,
     published: true,
@@ -563,10 +716,11 @@ const DEFAULT_WEBSITE_SECTIONS: AdminWebsiteContentSection[] = [
   {
     id: 'blog',
     label: 'News & Updates',
-    headline: 'Academy Announcements & Updates',
-    subheadline: 'Official training notices and match updates published by the academy',
+    headline: 'Updates & News',
+    subheadline: 'Official Announcements',
     ctaLabel: 'All Updates',
-    bodyNotes: 'Synced with published posts on /updates.',
+    bodyNotes:
+      'Official announcements, training updates, and notices published by SK Tape Ball Academy.',
     lastUpdatedLabel: 'Published',
     visible: true,
     published: true,
@@ -595,6 +749,54 @@ const DEFAULT_WEBSITE_SECTIONS: AdminWebsiteContentSection[] = [
   },
 ];
 
+const DEFAULT_FAQS: AdminFaqItem[] = [
+  {
+    id: 'faq-location',
+    category: 'Academy Info',
+    question: 'When was SK Tape Ball Academy launched and where does it operate?',
+    answer:
+      'The academy was launched in Faisalabad on 18 August 2024 and currently operates in Sabzazar, Lahore, Pakistan. Exact ground/street address: To be confirmed.',
+    published: true,
+  },
+  {
+    id: 'faq-programs',
+    category: 'Training Programs',
+    question: 'What are the confirmed training areas at SK Tape Ball Academy?',
+    answer:
+      'Confirmed core training areas are Fitness (around 200 exercises covering stamina, power, speed, mobility, flexibility, and elasticity), Tape Ball Batting (individual strengths/weaknesses assessment and approximately 20–25 practice methods per shot), Tape Ball Bowling (speed, accuracy, line, and length), and Fielding (short catches, fast catches, long/high catches, and ground fielding).',
+    published: true,
+  },
+  {
+    id: 'faq-matches',
+    category: 'Matches & Events',
+    question: 'What match activities and events does the academy organize?',
+    answer:
+      'Academy activities include tape-ball leagues, tournaments, single-wicket competitions, and team matches.',
+    published: true,
+  },
+  {
+    id: 'faq-admissions',
+    category: 'Admissions',
+    question: 'Who can join, what are the age limits, and what is the beginner policy?',
+    answer: 'To be confirmed',
+    published: true,
+  },
+  {
+    id: 'faq-schedule',
+    category: 'Schedule & Timings',
+    question: 'What are the training days, batch timings, and session duration?',
+    answer: 'To be confirmed',
+    published: true,
+  },
+  {
+    id: 'faq-fees',
+    category: 'Fees & Payments',
+    question: 'What are the admission fee, monthly packages, trial fee, and payment methods?',
+    answer: 'To be confirmed',
+    published: true,
+  },
+];
+
 const DEFAULT_STATE: AcademyPersistedState = {
   contentCleanupVersion: CURRENT_CONTENT_CLEANUP_VERSION,
   siteSettings: DEFAULT_SITE_SETTINGS,
@@ -606,6 +808,7 @@ const DEFAULT_STATE: AcademyPersistedState = {
   achievements: [],
   gallery: DEFAULT_GALLERY,
   facilities: DEFAULT_FACILITIES,
+  faqs: DEFAULT_FAQS,
   testimonials: [],
   blogPosts: [],
   students: [],
@@ -638,6 +841,52 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
       )
     : rawGallery;
 
+  const prevCleanupVersion = raw.contentCleanupVersion ?? 0;
+  const needsLegacySectionUpgrade = prevCleanupVersion < 2;
+
+  const LEGACY_SECTION_DEFAULTS: Record<string, { headline: string; bodyNotes: string }> = {
+    achievements: {
+      headline: 'Player Milestones & Academy Honors',
+      bodyNotes: 'Controls public milestones on /achievements.',
+    },
+    facilities: {
+      headline: 'Training Ground & Facilities',
+      bodyNotes: 'Controls confirmed facility items displayed publicly on /facilities.',
+    },
+    blog: {
+      headline: 'Academy Announcements & Updates',
+      bodyNotes: 'Synced with published posts on /updates.',
+    },
+  };
+
+  const mergedSections =
+    Array.isArray(raw.websiteSections) && raw.websiteSections.length > 0
+      ? [
+          ...raw.websiteSections.map((sec) => {
+            const def = DEFAULT_WEBSITE_SECTIONS.find((d) => d.id === sec.id);
+            const legacy = LEGACY_SECTION_DEFAULTS[sec.id];
+            if (needsLegacySectionUpgrade && def && legacy) {
+              return {
+                visible: true,
+                published: true,
+                ...sec,
+                headline: sec.headline === legacy.headline ? def.headline : sec.headline,
+                bodyNotes: sec.bodyNotes === legacy.bodyNotes ? def.bodyNotes : sec.bodyNotes,
+                subheadline: def.subheadline,
+              };
+            }
+            return {
+              visible: true,
+              published: true,
+              ...sec,
+            };
+          }),
+          ...DEFAULT_WEBSITE_SECTIONS.filter(
+            (def) => !raw.websiteSections!.some((sec) => sec.id === def.id),
+          ),
+        ]
+      : DEFAULT_STATE.websiteSections;
+
   return {
     contentCleanupVersion: CURRENT_CONTENT_CLEANUP_VERSION,
     siteSettings: {
@@ -646,6 +895,26 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
       socials: {
         ...DEFAULT_SITE_SETTINGS.socials,
         ...(raw.siteSettings?.socials ?? {}),
+      },
+      admissionsDetails: {
+        ...DEFAULT_SITE_SETTINGS.admissionsDetails,
+        ...(raw.siteSettings?.admissionsDetails ?? {}),
+      },
+      scheduleDetails: {
+        ...DEFAULT_SITE_SETTINGS.scheduleDetails,
+        ...(raw.siteSettings?.scheduleDetails ?? {}),
+      },
+      achievementsDetails: {
+        ...DEFAULT_SITE_SETTINGS.achievementsDetails,
+        ...(raw.siteSettings?.achievementsDetails ?? {}),
+      },
+      facilitiesDetails: {
+        ...DEFAULT_SITE_SETTINGS.facilitiesDetails,
+        ...(raw.siteSettings?.facilitiesDetails ?? {}),
+      },
+      feesDetails: {
+        ...DEFAULT_SITE_SETTINGS.feesDetails,
+        ...(raw.siteSettings?.feesDetails ?? {}),
       },
       logo: raw.siteSettings?.logo ?? DEFAULT_SITE_SETTINGS.logo,
       heroMedia:
@@ -683,6 +952,7 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
       Array.isArray(raw.facilities) && raw.facilities.length > 0
         ? raw.facilities
         : DEFAULT_STATE.facilities,
+    faqs: Array.isArray(raw.faqs) ? raw.faqs : DEFAULT_STATE.faqs,
     testimonials: Array.isArray(raw.testimonials) ? raw.testimonials : DEFAULT_STATE.testimonials,
     blogPosts: Array.isArray(raw.blogPosts) ? raw.blogPosts : DEFAULT_STATE.blogPosts,
     students: Array.isArray(raw.students) ? raw.students : DEFAULT_STATE.students,
@@ -690,19 +960,7 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
     feePackages: Array.isArray(raw.feePackages) ? raw.feePackages : DEFAULT_STATE.feePackages,
     feeRecords: Array.isArray(raw.feeRecords) ? raw.feeRecords : DEFAULT_STATE.feeRecords,
     paymentHistory: Array.isArray(raw.paymentHistory) ? raw.paymentHistory : DEFAULT_STATE.paymentHistory,
-    websiteSections:
-      Array.isArray(raw.websiteSections) && raw.websiteSections.length > 0
-        ? [
-            ...raw.websiteSections.map((sec) => ({
-              visible: true,
-              published: true,
-              ...sec,
-            })),
-            ...DEFAULT_WEBSITE_SECTIONS.filter(
-              (def) => !raw.websiteSections!.some((sec) => sec.id === def.id),
-            ),
-          ]
-        : DEFAULT_STATE.websiteSections,
+    websiteSections: mergedSections,
   };
 }
 
@@ -764,6 +1022,7 @@ export interface AcademyStateContextValue {
   setFacilities: (
     updater: AdminFacilityItem[] | ((prev: AdminFacilityItem[]) => AdminFacilityItem[]),
   ) => void;
+  setFaqs: (updater: AdminFaqItem[] | ((prev: AdminFaqItem[]) => AdminFaqItem[])) => void;
   setTestimonials: (
     updater: AdminTestimonial[] | ((prev: AdminTestimonial[]) => AdminTestimonial[]),
   ) => void;
@@ -1088,6 +1347,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         setAchievements: (u) => updateSlice('achievements', u),
         setGallery: (u) => updateSlice('gallery', u),
         setFacilities: (u) => updateSlice('facilities', u),
+        setFaqs: (u) => updateSlice('faqs', u),
         setTestimonials: (u) => updateSlice('testimonials', u),
         setBlogPosts: (u) => updateSlice('blogPosts', u),
         setStudents: (u) => updateSlice('students', u),

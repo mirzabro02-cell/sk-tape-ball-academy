@@ -6,19 +6,30 @@ import type { AdminBlogPost } from '@/src/types/admin';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { useScrollLock } from '@/src/hooks/useScrollLock';
 import { cn } from '@/src/utils/cn';
+import { sanitizeEditableCmsText } from '@/src/utils/validation';
+import { PageContainer } from '@/src/components/layout/PageContainer';
 import { RevealSection, StaggerGrid, StaggerItem } from '@/src/components/motion/MotionPrimitives';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
-import { CtaBanner } from '@/src/components/ui/CtaBanner';
 import { MediaImage } from '@/src/components/ui/MediaImage';
 import { PageHero } from '@/src/components/ui/PageHero';
 import { SectionHeader } from '@/src/components/ui/SectionHeader';
 
 export function UpdatesPage() {
-  useDocumentTitle('Academy Updates & News');
+  useDocumentTitle('Updates & News');
   const { state } = useAcademyState();
+  const { websiteSections } = state;
+
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [activePost, setActivePost] = useState<AdminBlogPost | null>(null);
+
+  const section = websiteSections.find((s) => s.id === 'blog');
+  const kicker = sanitizeEditableCmsText(section?.subheadline, 'Official Announcements');
+  const title = sanitizeEditableCmsText(section?.headline, 'Updates & News');
+  const description = sanitizeEditableCmsText(
+    section?.bodyNotes,
+    'Official announcements, training updates, and notices published by SK Tape Ball Academy.',
+  );
 
   useScrollLock(Boolean(activePost));
 
@@ -42,7 +53,7 @@ export function UpdatesPage() {
     const unique = Array.from(
       new Set(publishedPosts.map((post) => post.category.trim()).filter(Boolean)),
     );
-    return ['All', ...unique];
+    return unique.length > 0 ? ['All', ...unique] : [];
   }, [publishedPosts]);
 
   const visiblePosts =
@@ -51,140 +62,137 @@ export function UpdatesPage() {
       : publishedPosts.filter((post) => post.category.trim() === selectedCategory);
 
   return (
-    <div className="space-y-14 sm:space-y-16">
+    <div>
       <PageHero
-        breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Academy Updates' }]}
-        kicker="News & Announcements"
-        title="Academy Updates & Training Notices"
-        description="Official notices, match reports, league schedules, and coaching announcements published by SK Tape Ball Academy."
+        pageKey="updates"
+        breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Updates & News' }]}
+        kicker={kicker}
+        title={title}
+        description={description}
         actions={
           <>
-            <Button to="/register" variant="primary" size="lg">
-              Register Now
+            <Button to="/matches" variant="primary" size="lg" shape="pill">
+              Matches &amp; Results
             </Button>
-            <Button to="/matches" variant="outlineLight" size="lg">
-              Matches &amp; Leagues
+            <Button to="/register" variant="outlineLight" size="lg" shape="pill">
+              Register Now
             </Button>
           </>
         }
       />
 
-      <RevealSection>
-        <section aria-labelledby="updates-listing-heading" className="space-y-8">
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-            <SectionHeader
-              id="updates-listing-heading"
-              kicker="Published Articles"
-              title="Latest Academy Announcements"
-              description="Verified notices and seasonal bulletins from Sabzazar, Lahore."
-            />
+      <PageContainer className="mt-10 sm:mt-14 space-y-12">
+        <RevealSection>
+          <section aria-labelledby="updates-listing-heading" className="space-y-8">
+            <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+              <SectionHeader
+                id="updates-listing-heading"
+                kicker="Published Notices"
+                title="Latest Academy Announcements"
+                description="Verified announcements and bulletins published by academy administration."
+              />
 
-            {categories.length > 1 && (
-              <div
-                role="tablist"
-                aria-label="Filter updates by category"
-                className="flex flex-wrap items-center gap-1.5 rounded-[12px] border border-[#E2E8F0] bg-white p-1.5 w-fit dark:border-white/10 dark:bg-[#0F213B]"
-              >
-                {categories.map((category) => (
-                  <button
-                    key={category}
-                    type="button"
-                    role="tab"
-                    aria-selected={selectedCategory === category}
-                    onClick={() => setSelectedCategory(category)}
-                    className={cn(
-                      'rounded-[8px] px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
-                      selectedCategory === category
-                        ? 'bg-[#07152C] text-white dark:bg-[#D5A52B] dark:text-[#07152C]'
-                        : 'text-[#64748B] hover:text-[#07152C] hover:bg-[#F5F7FA] dark:text-[#B4C4DC] dark:hover:text-white dark:hover:bg-white/5',
-                    )}
-                  >
-                    {category}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+              {categories.length > 1 && (
+                <div
+                  role="tablist"
+                  aria-label="Filter updates by category"
+                  className="flex flex-wrap items-center gap-1.5 rounded-[12px] border border-[#E2E8F0] bg-white p-1.5 w-fit dark:border-white/10 dark:bg-[#0F213B]"
+                >
+                  {categories.map((category) => (
+                    <button
+                      key={category}
+                      type="button"
+                      role="tab"
+                      aria-selected={selectedCategory === category}
+                      onClick={() => setSelectedCategory(category)}
+                      className={cn(
+                        'rounded-[8px] px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                        selectedCategory === category
+                          ? 'bg-[#07152C] text-white dark:bg-[#D5A52B] dark:text-[#07152C]'
+                          : 'text-[#64748B] hover:text-[#07152C] hover:bg-[#F5F7FA] dark:text-[#B4C4DC] dark:hover:text-white dark:hover:bg-white/5',
+                      )}
+                    >
+                      {category}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
-          {publishedPosts.length === 0 ? (
-            <Card tone="muted" padding="lg" className="space-y-4">
-              <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] bg-[#07152C] text-[#D5A52B] dark:bg-[#162B4D] dark:border dark:border-white/10">
-                    <Newspaper className="h-6 w-6" aria-hidden="true" />
+            {publishedPosts.length === 0 ? (
+              <div className="rounded-[18px] border border-[#E2E8F0] bg-white px-6 py-9 sm:px-10 sm:py-11 shadow-[var(--shadow-card)] dark:border-white/12 dark:bg-gradient-to-b dark:from-[#102342] dark:to-[#09172E]">
+                <div className="mx-auto flex max-w-md flex-col items-center text-center space-y-3.5">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-[12px] border border-[#D5A83C]/45 bg-[#07152C] text-[#D5A83C]">
+                    <Newspaper className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <div className="space-y-1.5">
-                    <h3 className="text-lg font-bold text-[#07152C] dark:text-white">
+                    <h3 className="text-lg sm:text-xl font-bold tracking-tight text-[#07152C] dark:text-white">
                       No Published Announcements Yet
                     </h3>
-                    <p className="max-w-2xl text-sm leading-relaxed text-[#475569] dark:text-[#B4C4DC]">
-                      Official academy bulletins, tournament announcements, and coaching articles will appear here as soon as they are published by academy administration.
+                    <p className="text-sm leading-relaxed text-[#475569] dark:text-[#C8D5E8]">
+                      Official academy notices and training updates will appear here once published
+                      by academy administration.
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-3 shrink-0">
-                  <Button to="/programs" variant="outline" size="md">
-                    Training Programs
-                  </Button>
-                  <Button to="/register" variant="primary" size="md">
-                    Register Now
-                  </Button>
-                </div>
               </div>
-            </Card>
-          ) : (
-            <StaggerGrid key={selectedCategory} className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {visiblePosts.map((post) => (
-                <StaggerItem key={post.id}>
-                  <Card interactive padding="sm" className="h-full overflow-hidden flex flex-col">
-                    {post.featuredImage && (
-                      <div className="aspect-[16/10] w-full overflow-hidden rounded-[12px] bg-[#07152C]">
-                        <MediaImage
-                          src={post.featuredImage}
-                          alt={post.title}
-                          transform={post.imageTransform}
-                          fallbackLabel={post.title}
-                          className="h-full w-full"
-                        />
-                      </div>
-                    )}
-                    <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#C8202B] dark:text-[#D5A52B]">
-                          <span>{post.category}</span>
-                          {post.updatedLabel && (
-                            <span className="inline-flex items-center gap-1 text-[#64748B] dark:text-[#7F95B8]">
-                              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                              {post.updatedLabel}
-                            </span>
-                          )}
+            ) : (
+              <StaggerGrid
+                key={selectedCategory}
+                className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+              >
+                {visiblePosts.map((post) => (
+                  <StaggerItem key={post.id}>
+                    <Card interactive padding="sm" className="h-full overflow-hidden flex flex-col">
+                      {post.featuredImage && (
+                        <div className="aspect-[16/10] w-full overflow-hidden rounded-[12px] bg-[#07152C]">
+                          <MediaImage
+                            src={post.featuredImage}
+                            alt={post.title}
+                            transform={post.imageTransform}
+                            fallbackLabel={post.title}
+                            className="h-full w-full"
+                          />
                         </div>
-                        <h3 className="text-lg font-bold text-[#07152C] dark:text-white">
-                          {post.title}
-                        </h3>
-                        <p className="text-sm leading-relaxed text-[#475569] dark:text-[#B4C4DC] line-clamp-3">
-                          {post.bodyText}
-                        </p>
-                      </div>
+                      )}
+                      <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#C8202B] dark:text-[#D5A52B]">
+                            <span>{post.category}</span>
+                            {post.updatedLabel && (
+                              <span className="inline-flex items-center gap-1 text-[#64748B] dark:text-[#7F95B8]">
+                                <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                                {post.updatedLabel}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-lg font-bold text-[#07152C] dark:text-white">
+                            {post.title}
+                          </h3>
+                          <p className="text-sm leading-relaxed text-[#475569] dark:text-[#B4C4DC] line-clamp-3">
+                            {post.bodyText}
+                          </p>
+                        </div>
 
-                      <div className="border-t border-[#E2E8F0] pt-3 flex items-center justify-between gap-3 dark:border-white/10">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          fullWidth
-                          onClick={() => setActivePost(post)}
-                        >
-                          Read Update
-                        </Button>
+                        <div className="border-t border-[#E2E8F0] pt-3 flex items-center justify-between gap-3 dark:border-white/10">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            fullWidth
+                            onClick={() => setActivePost(post)}
+                          >
+                            Read Update
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  </Card>
-                </StaggerItem>
-              ))}
-            </StaggerGrid>
-          )}
-        </section>
-      </RevealSection>
+                    </Card>
+                  </StaggerItem>
+                ))}
+              </StaggerGrid>
+            )}
+          </section>
+        </RevealSection>
+      </PageContainer>
 
       {activePost &&
         typeof document !== 'undefined' &&
@@ -260,15 +268,6 @@ export function UpdatesPage() {
           </div>,
           document.body,
         )}
-
-      <CtaBanner
-        title="Join SK Tape Ball Academy"
-        description="Explore our structured cricket coaching programs or submit your student registration application today."
-        primaryLabel="Register Now"
-        primaryTo="/register"
-        secondaryLabel="Training Programs"
-        secondaryTo="/programs"
-      />
     </div>
   );
 }

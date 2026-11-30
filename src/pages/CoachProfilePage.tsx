@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { TRAINING_PROGRAMS_DATA } from '@/src/data/academyInfo';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
+import { PageContainer } from '@/src/components/layout/PageContainer';
 import { ProgramCard } from '@/src/components/academy/ProgramCard';
 import { RevealSection } from '@/src/components/motion/MotionPrimitives';
 import { Button } from '@/src/components/ui/Button';
@@ -24,26 +25,49 @@ export function CoachProfilePage() {
 
   if (!coach) {
     return (
-      <Card className="mx-auto max-w-xl text-center space-y-4" padding="lg">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#C8202B] dark:text-[#D5A52B]">
-          Profile Unavailable
-        </p>
-        <h1 className="text-2xl font-bold text-[#07152C] dark:text-white">
-          Coach Profile Not Found
-        </h1>
-        <p className="text-sm text-[#475569] dark:text-[#B4C4DC]">
-          This coaching profile is either unavailable or has not been published yet. Return to the Coaches directory to view published staff profiles.
-        </p>
-        <div className="pt-2 flex flex-wrap justify-center gap-3">
-          <Button to="/coaches" variant="primary">
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to Coaches</span>
-          </Button>
-          <Button to="/register" variant="outline">
-            Register Now
-          </Button>
-        </div>
-      </Card>
+      <div>
+        <PageHero
+          pageKey="coaches"
+          breadcrumbs={[
+            { label: 'Home', to: '/' },
+            { label: 'Coaches', to: '/coaches' },
+            { label: 'Profile Unavailable' },
+          ]}
+          kicker="Coaching Staff"
+          title="Coach Profile Unavailable"
+          description="This coaching profile is unavailable or has not been published yet."
+          actions={
+            <Button to="/coaches" variant="primary" size="lg" shape="pill">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Back to Coaches</span>
+            </Button>
+          }
+        />
+
+        <PageContainer className="mt-10 sm:mt-14">
+          <Card className="mx-auto max-w-xl text-center space-y-4" padding="lg">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#C8202B] dark:text-[#D5A52B]">
+              Profile Unavailable
+            </p>
+            <h2 className="text-2xl font-bold text-[#07152C] dark:text-white">
+              Coach Profile Not Found
+            </h2>
+            <p className="text-sm text-[#475569] dark:text-[#B4C4DC]">
+              This coaching profile is either unavailable or has not been published yet. Return to
+              the Coaches directory to view published staff profiles.
+            </p>
+            <div className="pt-2 flex flex-wrap justify-center gap-3">
+              <Button to="/coaches" variant="primary">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>Back to Coaches</span>
+              </Button>
+              <Button to="/register" variant="outline">
+                Register Now
+              </Button>
+            </div>
+          </Card>
+        </PageContainer>
+      </div>
     );
   }
 
@@ -56,8 +80,9 @@ export function CoachProfilePage() {
   );
 
   return (
-    <div className="space-y-14 sm:space-y-16">
+    <div>
       <PageHero
+        pageKey="coaches"
         breadcrumbs={[
           { label: 'Home', to: '/' },
           { label: 'Coaches', to: '/coaches' },
@@ -71,10 +96,10 @@ export function CoachProfilePage() {
         }
         actions={
           <>
-            <Button to="/register" variant="primary" size="lg">
+            <Button to="/register" variant="primary" size="lg" shape="pill">
               Register Now
             </Button>
-            <Button to="/coaches" variant="outlineLight" size="lg">
+            <Button to="/coaches" variant="outlineLight" size="lg" shape="pill">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>All Coaches</span>
             </Button>
@@ -102,6 +127,7 @@ export function CoachProfilePage() {
         }
       />
 
+      <PageContainer className="mt-10 sm:mt-14 space-y-14 sm:space-y-16">
       <RevealSection>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Card className="lg:col-span-7 space-y-4" padding="lg">
@@ -171,6 +197,7 @@ export function CoachProfilePage() {
         secondaryLabel="Explore Programs"
         secondaryTo="/programs"
       />
+      </PageContainer>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Building2,
   Dumbbell,
@@ -7,18 +7,16 @@ import {
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
-import { motion } from 'motion/react';
-import { Link } from 'react-router-dom';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
-import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 import type { AdminFacilityItem } from '@/src/types/admin';
 import { cn } from '@/src/utils/cn';
-import { sanitizeConfirmedText } from '@/src/utils/validation';
+import { sanitizeConfirmedText, sanitizeEditableCmsText } from '@/src/utils/validation';
 import { PageContainer } from '@/src/components/layout/PageContainer';
 import { RevealSection } from '@/src/components/motion/MotionPrimitives';
 import { ImageLightboxModal } from '@/src/components/ui/ImageLightboxModal';
-import { buildMediaTransformStyle, MediaImage } from '@/src/components/ui/MediaImage';
+import { MediaImage } from '@/src/components/ui/MediaImage';
+import { PageHero } from '@/src/components/ui/PageHero';
 
 function isConfirmedFacility(item: AdminFacilityItem): boolean {
   if (!item.published) return false;
@@ -37,23 +35,22 @@ function getCategoryIcon(category: AdminFacilityItem['category']) {
 export function FacilitiesPage() {
   useDocumentTitle('Facilities');
   const { state } = useAcademyState();
-  const { siteSettings } = state;
-  const prefersReduced = useReducedMotion();
+  const { siteSettings, websiteSections } = state;
 
-  const [heroBgError, setHeroBgError] = useState(false);
   const [selectedFacility, setSelectedFacility] = useState<AdminFacilityItem | null>(null);
 
-  const facilitiesHeroBg = siteSettings.pageHeroBackgrounds?.facilities;
-  const facilitiesHeroBgSrc = facilitiesHeroBg?.src?.trim() || null;
-
-  useEffect(() => {
-    setHeroBgError(false);
-  }, [facilitiesHeroBgSrc]);
-
-  const hasHeroBg = Boolean(facilitiesHeroBgSrc) && !heroBgError;
-  const academyName = sanitizeConfirmedText(siteSettings.academyName) || 'SK Tape Ball Academy';
+  const section = websiteSections.find((s) => s.id === 'facilities');
+  const kicker = sanitizeEditableCmsText(section?.subheadline, 'Training Ground & Infrastructure');
+  const title = sanitizeEditableCmsText(section?.headline, 'Facilities');
   const locationText =
     sanitizeConfirmedText(siteSettings.locationText) || 'Sabzazar, Lahore, Pakistan';
+  const description = sanitizeEditableCmsText(
+    section?.bodyNotes,
+    `Confirmed ground infrastructure and player facilities in ${locationText}.`,
+  );
+  const availabilityStatus = sanitizeEditableCmsText(
+    siteSettings.facilitiesDetails?.availabilityStatus,
+  );
 
   const confirmedFacilities = useMemo(
     () => state.facilities.filter(isConfirmedFacility),
@@ -88,101 +85,36 @@ export function FacilitiesPage() {
 
   return (
     <div>
-      {/* Full-Bleed Edge-to-Edge Hero Directly Beneath Navigation (Aligned to Home Hero) */}
-      <section
-        aria-labelledby="facilities-hero-heading"
-        className="relative w-full overflow-hidden border-b border-white/10 bg-gradient-to-br from-[#07152C] via-[#101D35] to-[#050D1B] text-white"
-      >
-        {hasHeroBg && facilitiesHeroBgSrc ? (
-          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-            <img
-              src={facilitiesHeroBgSrc}
-              alt=""
-              loading="eager"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onError={() => setHeroBgError(true)}
-              style={buildMediaTransformStyle(facilitiesHeroBg?.transform)}
-              className="h-full w-full"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#050D1B]/96 via-[#07152C]/88 to-[#07152C]/55 sm:via-[#07152C]/72 sm:to-[#07152C]/15" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#050D1B]/80 via-transparent to-[#07152C]/35" />
-          </div>
-        ) : (
-          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-            <div
-              className="absolute inset-0 opacity-40"
-              style={{
-                backgroundImage:
-                  'linear-gradient(to right, rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.04) 1px, transparent 1px)',
-                backgroundSize: '64px 64px',
-              }}
-            />
-            <div className="absolute -top-24 -right-24 h-72 w-72 rounded-full bg-[#D5A83C]/14 blur-3xl" />
-            <div className="absolute -left-24 -bottom-24 h-64 w-64 rounded-full bg-[#1E3F73]/30 blur-3xl" />
-            <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-[#D5A83C]/60 to-transparent" />
-          </div>
-        )}
-
-        <PageContainer className="relative z-10 flex min-h-[340px] sm:min-h-[420px] lg:min-h-[460px] items-center py-12 sm:py-16 lg:py-20">
-          <motion.div
-            initial={prefersReduced ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: prefersReduced ? 0 : 0.38, ease: [0.22, 1, 0.36, 1] }}
-            className="max-w-xl space-y-4 sm:space-y-5"
-          >
-            <nav
-              aria-label="Breadcrumb"
-              className="flex items-center gap-2 text-xs font-medium text-[#C8D5E8]"
-            >
-              <Link to="/" className="hover:text-[#D5A83C] transition-colors">
-                Home
-              </Link>
-              <span aria-hidden="true" className="text-white/40">
-                /
-              </span>
-              <span className="text-[#D5A83C] font-semibold">Facilities</span>
-            </nav>
-
-            <h1
-              id="facilities-hero-heading"
-              className="font-display text-4xl sm:text-5xl lg:text-[4rem] font-extrabold uppercase leading-[0.95] tracking-tight text-white [text-wrap:balance] drop-shadow-[0_2px_14px_rgba(5,13,27,0.65)]"
-            >
-              Facilities
-            </h1>
-
-            <div className="flex items-center gap-3">
-              <span aria-hidden="true" className="h-[2px] w-7 bg-[#D5A83C]" />
-              <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[#D5A83C]">
-                {academyName}
-              </span>
-            </div>
-
-            <p className="max-w-lg text-sm sm:text-base lg:text-[17px] leading-relaxed text-[#E2E8F0] drop-shadow-[0_1px_8px_rgba(5,13,27,0.6)]">
-              Confirmed ground infrastructure and player facilities in {locationText}.
-            </p>
-          </motion.div>
-        </PageContainer>
-      </section>
+      <PageHero
+        pageKey="facilities"
+        breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Facilities' }]}
+        kicker={kicker}
+        title={title}
+        description={description}
+      />
 
       <PageContainer className="mt-10 sm:mt-14 space-y-12 sm:space-y-16">
         {confirmedFacilities.length === 0 ? (
           <section aria-labelledby="facilities-empty-heading">
             <div className="rounded-[18px] border border-[#E2E8F0] bg-white px-6 py-9 sm:px-10 sm:py-11 shadow-[var(--shadow-card)] dark:border-white/12 dark:bg-gradient-to-b dark:from-[#102342] dark:to-[#09172E]">
-              <div className="mx-auto flex max-w-md flex-col items-center text-center space-y-3.5">
+              <div className="mx-auto flex max-w-lg flex-col items-center text-center space-y-3.5">
                 <div className="flex h-11 w-11 items-center justify-center rounded-[12px] border border-[#D5A83C]/45 bg-[#07152C] text-[#D5A83C]">
                   <Building2 className="h-5 w-5" aria-hidden="true" />
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-2">
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#C8202B] dark:text-[#D5A83C]">
+                    Facilities Overview
+                  </p>
                   <h2
                     id="facilities-empty-heading"
                     className="text-lg sm:text-xl font-bold tracking-tight text-[#07152C] dark:text-white"
                   >
-                    Facility Details Pending Confirmation
+                    Facilities Availability: {availabilityStatus}
                   </h2>
                   <p className="text-sm leading-relaxed text-[#475569] dark:text-[#C8D5E8]">
-                    Confirmed facility details for {locationText} will appear here once published by
+                    Confirmed ground, practice nets, equipment, fitness area, and player facility
+                    details for {locationText} will appear here once approved and published by
                     academy administration.
                   </p>
                 </div>
@@ -191,7 +123,6 @@ export function FacilitiesPage() {
           </section>
         ) : (
           <>
-            {/* Alternating 2-Column Architectural Rows for Confirmed Facilities With Uploaded Photos */}
             {facilitiesWithPhoto.length > 0 && (
               <RevealSection>
                 <section aria-labelledby="facilities-zones-heading" className="space-y-12">
@@ -264,7 +195,6 @@ export function FacilitiesPage() {
               </RevealSection>
             )}
 
-            {/* 3-Column Specification Grid for Confirmed Text Facilities */}
             {facilitiesTextOnly.length > 0 && (
               <RevealSection>
                 <section
