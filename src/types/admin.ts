@@ -49,14 +49,38 @@ export interface AdminCoach {
 
 export interface AdminProgram {
   id: string;
+  slug?: string;
   code: string;
   title: string;
   category: 'Skill Track' | 'Level Track' | 'Individual Coaching';
   description: string;
+  focusLabel?: string;
+  introduction?: string;
+  skillsCovered?: string[];
+  trainingApproach?: string[];
+  scheduleAndFeeNote?: string;
   imagePath: string;
   imageTransform?: ImageTransformConfig;
   published: boolean;
   enrolledDemoCount: number;
+}
+
+export type LegalDocumentSlug =
+  | 'privacy-policy'
+  | 'terms'
+  | 'admission-policy'
+  | 'refund-policy'
+  | 'child-safety'
+  | 'photography-consent';
+
+export interface AdminLegalDocument {
+  slug: LegalDocumentSlug;
+  routePath: string;
+  title: string;
+  shortLabel: string;
+  summary: string;
+  content: string;
+  published: boolean;
 }
 
 export interface AdminBatch {

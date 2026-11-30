@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
 import { FileText } from 'lucide-react';
-import { LEGAL_DOCUMENTS } from '@/src/data/legalContent';
+import { useAcademyState } from '@/src/context/AcademyStateContext';
+import { DEFAULT_LEGAL_DOCUMENTS } from '@/src/data/legalContent';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
+import { sanitizeConfirmedText, sanitizeEditableCmsText } from '@/src/utils/validation';
 import { cn } from '@/src/utils/cn';
 import { PageContainer } from '@/src/components/layout/PageContainer';
-import { RevealSection } from '@/src/components/motion/MotionPrimitives';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
 import { PageHero } from '@/src/components/ui/PageHero';
@@ -14,37 +15,57 @@ export interface LegalPageProps {
 }
 
 export function LegalPage({ slug }: LegalPageProps) {
-  const doc =
-    LEGAL_DOCUMENTS.find((item) => item.slug === slug) ?? LEGAL_DOCUMENTS[0];
+  const { state } = useAcademyState();
+  const docs = state.legalDocuments.length > 0 ? state.legalDocuments : DEFAULT_LEGAL_DOCUMENTS;
+  const doc = docs.find((item) => item.slug === slug) ?? docs[0];
 
-  useDocumentTitle(doc.title);
+  const publishedDocs = docs.filter((item) => item.published === true);
+  const title = sanitizeConfirmedText(doc.title) || 'Academy Policy';
+
+  useDocumentTitle(title);
+
+  const summary = doc.published
+    ? sanitizeEditableCmsText(doc.summary, 'To be confirmed')
+    : 'To be confirmed';
+
+  const rawBody = doc.published ? sanitizeEditableCmsText(doc.content, 'To be confirmed') : 'To be confirmed';
+  const paragraphs = rawBody
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
 
   return (
     <div>
       <PageHero
         pageKey="legal"
-        breadcrumbs={[{ label: 'Home', to: '/' }, { label: doc.title }]}
+        breadcrumbs={[{ label: 'Home', to: '/' }, { label: title }]}
         kicker="Academy Policy"
-        title={doc.title}
-        description={doc.summary}
+        title={title}
+        description={summary}
         actions={
           <Button to="/contact" variant="outlineLight" size="sm" shape="pill">
-            Policy Enquiries
+            Contact Us
           </Button>
         }
       />
 
       <PageContainer className="mt-10 sm:mt-14">
-        <RevealSection>
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
+        <div
+          className={
+            publishedDocs.length > 0
+              ? 'grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start'
+              : 'mx-auto max-w-3xl'
+          }
+        >
+          {publishedDocs.length > 0 && (
             <aside className="lg:col-span-4 lg:sticky lg:top-[96px]">
               <Card padding="md" className="space-y-3">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#7F95B8]">
                   <FileText className="h-4 w-4 text-[#07152C] dark:text-[#D5A52B]" aria-hidden="true" />
-                  <span>All Policy Documents</span>
+                  <span>Published Policy Documents</span>
                 </div>
                 <nav aria-label="Legal Documents Navigation" className="flex flex-col gap-1">
-                  {LEGAL_DOCUMENTS.map((item) => (
+                  {publishedDocs.map((item) => (
                     <Link
                       key={item.slug}
                       to={item.routePath}
@@ -61,26 +82,25 @@ export function LegalPage({ slug }: LegalPageProps) {
                 </nav>
               </Card>
             </aside>
+          )}
 
-            <div className="lg:col-span-8 space-y-6">
-              {doc.sections.map((section) => (
-                <Card key={section.heading} padding="lg" className="space-y-3">
-                  <h2 className="text-lg font-bold text-[#07152C] dark:text-white">
-                    {section.heading}
-                  </h2>
-                  {section.body.map((paragraph) => (
-                    <p
-                      key={paragraph}
-                      className="text-sm sm:text-base leading-relaxed text-[#475569] dark:text-[#B4C4DC]"
-                    >
-                      {paragraph}
-                    </p>
-                  ))}
-                </Card>
+          <div className={publishedDocs.length > 0 ? 'lg:col-span-8 space-y-6' : 'space-y-6'}>
+            <Card padding="lg" className="space-y-3">
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#C8202B] dark:text-[#D5A83C]">
+                Official Policy Status
+              </p>
+              <h2 className="text-xl font-bold text-[#07152C] dark:text-white">{title}</h2>
+              {paragraphs.map((paragraph, idx) => (
+                <p
+                  key={`${doc.slug}-p-${idx}`}
+                  className="text-sm sm:text-base leading-relaxed text-[#475569] dark:text-[#B4C4DC] whitespace-pre-line"
+                >
+                  {paragraph}
+                </p>
               ))}
-            </div>
+            </Card>
           </div>
-        </RevealSection>
+        </div>
       </PageContainer>
     </div>
   );

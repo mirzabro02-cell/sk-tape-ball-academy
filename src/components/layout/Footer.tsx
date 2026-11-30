@@ -247,30 +247,17 @@ export function Footer() {
             &copy; {currentYear} {siteSettings.academyName}. All rights reserved.
           </p>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <Link
-              to="/privacy-policy"
-              className="rounded-[4px] hover:text-[#D5A83C] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A83C]"
-            >
-              Privacy Policy
-            </Link>
-            <Link
-              to="/terms"
-              className="rounded-[4px] hover:text-[#D5A83C] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A83C]"
-            >
-              Terms &amp; Conditions
-            </Link>
-            <Link
-              to="/admission-policy"
-              className="rounded-[4px] hover:text-[#D5A83C] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A83C]"
-            >
-              Admission Policy
-            </Link>
-            <Link
-              to="/child-safety"
-              className="rounded-[4px] hover:text-[#D5A83C] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A83C]"
-            >
-              Child Safety Policy
-            </Link>
+            {state.legalDocuments
+              .filter((doc) => doc.published)
+              .map((doc) => (
+                <Link
+                  key={doc.slug}
+                  to={doc.routePath}
+                  className="rounded-[4px] hover:text-[#D5A83C] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A83C]"
+                >
+                  {doc.shortLabel}
+                </Link>
+              ))}
           </div>
         </div>
       </PageContainer>

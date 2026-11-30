@@ -516,13 +516,23 @@ export function RegisterPage() {
                     <strong className="font-semibold">
                       Guardian Consent (Required for Under-18 Applicants):
                     </strong>{' '}
-                    As parent or legal guardian of this minor applicant (age {calculatedAge}), I consent to their evaluation and participation under the{' '}
-                    <Link
-                      to="/child-safety"
-                      className="underline font-semibold hover:text-[#C8202B] dark:hover:text-[#D5A52B]"
-                    >
-                      Child Safety Policy
-                    </Link>
+                    As parent or legal guardian of this minor applicant (age {calculatedAge}), I
+                    consent to their evaluation and participation under{' '}
+                    {state.legalDocuments.some(
+                      (doc) => doc.slug === 'child-safety' && doc.published,
+                    ) ? (
+                      <>
+                        the{' '}
+                        <Link
+                          to="/child-safety"
+                          className="underline font-semibold hover:text-[#C8202B] dark:hover:text-[#D5A52B]"
+                        >
+                          Child Safety Policy
+                        </Link>
+                      </>
+                    ) : (
+                      'academy safety and guardian guidelines'
+                    )}
                     .
                   </span>
                 </label>
@@ -543,20 +553,47 @@ export function RegisterPage() {
                   className="mt-1 h-4 w-4 rounded border-[#07152C] accent-[#D5A52B]"
                 />
                 <span className="text-sm text-[#07152C] dark:text-[#E2E8F0]">
-                  I have read and agree to the{' '}
-                  <Link
-                    to="/privacy-policy"
-                    className="underline font-semibold hover:text-[#C8202B] dark:hover:text-[#D5A52B]"
-                  >
-                    Privacy Policy
-                  </Link>{' '}
-                  and{' '}
-                  <Link
-                    to="/admission-policy"
-                    className="underline font-semibold hover:text-[#C8202B] dark:hover:text-[#D5A52B]"
-                  >
-                    Admission Policy
-                  </Link>
+                  I confirm the accuracy of these registration details
+                  {state.legalDocuments.some(
+                    (doc) => doc.slug === 'privacy-policy' && doc.published,
+                  ) ||
+                  state.legalDocuments.some(
+                    (doc) => doc.slug === 'admission-policy' && doc.published,
+                  ) ? (
+                    <>
+                      {' '}
+                      and agree to the{' '}
+                      {state.legalDocuments.some(
+                        (doc) => doc.slug === 'privacy-policy' && doc.published,
+                      ) && (
+                        <Link
+                          to="/privacy-policy"
+                          className="underline font-semibold hover:text-[#C8202B] dark:hover:text-[#D5A52B]"
+                        >
+                          Privacy Policy
+                        </Link>
+                      )}
+                      {state.legalDocuments.some(
+                        (doc) => doc.slug === 'privacy-policy' && doc.published,
+                      ) &&
+                        state.legalDocuments.some(
+                          (doc) => doc.slug === 'admission-policy' && doc.published,
+                        ) &&
+                        ' and '}
+                      {state.legalDocuments.some(
+                        (doc) => doc.slug === 'admission-policy' && doc.published,
+                      ) && (
+                        <Link
+                          to="/admission-policy"
+                          className="underline font-semibold hover:text-[#C8202B] dark:hover:text-[#D5A52B]"
+                        >
+                          Admission Policy
+                        </Link>
+                      )}
+                    </>
+                  ) : (
+                    ' and consent to academy admission review and communication'
+                  )}
                   . <span className="text-[#C8202B] dark:text-[#F87171]">*</span>
                 </span>
               </label>
@@ -579,13 +616,21 @@ export function RegisterPage() {
                   <strong className="text-[#07152C] dark:text-white">
                     Optional Photography Consent:
                   </strong>{' '}
-                  I allow SK Tape Ball Academy to capture training photos/clips per the{' '}
-                  <Link
-                    to="/photography-consent"
-                    className="underline font-semibold text-[#07152C] hover:text-[#C8202B] dark:text-white dark:hover:text-[#D5A52B]"
-                  >
-                    Photography Consent Policy
-                  </Link>
+                  I allow SK Tape Ball Academy to capture training photos or clips
+                  {state.legalDocuments.some(
+                    (doc) => doc.slug === 'photography-consent' && doc.published,
+                  ) ? (
+                    <>
+                      {' '}
+                      per the{' '}
+                      <Link
+                        to="/photography-consent"
+                        className="underline font-semibold text-[#07152C] hover:text-[#C8202B] dark:text-white dark:hover:text-[#D5A52B]"
+                      >
+                        Photography Consent Policy
+                      </Link>
+                    </>
+                  ) : null}
                   . (Optional — declining does not affect admission.)
                 </span>
               </label>

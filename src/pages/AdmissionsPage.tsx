@@ -163,9 +163,13 @@ export function AdmissionsPage() {
                   </h2>
                 </div>
                 <div className="flex flex-wrap gap-3">
-                  <Button to="/admission-policy" variant="outlineLight" size="sm" shape="pill">
-                    Admission Policy
-                  </Button>
+                  {state.legalDocuments.some(
+                    (doc) => doc.slug === 'admission-policy' && doc.published,
+                  ) && (
+                    <Button to="/admission-policy" variant="outlineLight" size="sm" shape="pill">
+                      Admission Policy
+                    </Button>
+                  )}
                   <Button to="/register" variant="primary" size="sm" shape="pill">
                     <span>Open Form</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

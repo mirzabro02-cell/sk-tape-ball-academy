@@ -53,7 +53,12 @@ export function PageHero({
   const [bgError, setBgError] = useState(false);
 
   const resolvedKey = pageKey ?? resolvePageKeyFromPath(location.pathname);
-  const configuredBg = resolvedKey ? state.siteSettings.pageHeroBackgrounds?.[resolvedKey] : undefined;
+  const configuredBg =
+    resolvedKey === 'home'
+      ? state.siteSettings.heroMedia
+      : resolvedKey
+        ? state.siteSettings.pageHeroBackgrounds?.[resolvedKey]
+        : undefined;
   const bgSrc = configuredBg?.src?.trim() || null;
 
   useEffect(() => {

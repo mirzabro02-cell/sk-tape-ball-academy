@@ -10,6 +10,7 @@ import {
   OFFICIAL_LOGO_CONFIG,
 } from '@/src/assets/branding';
 import { ACADEMY_BRAND } from '@/src/data/brand';
+import { DEFAULT_LEGAL_DOCUMENTS } from '@/src/data/legalContent';
 import { isSupabaseConfigured } from '@/src/services/supabaseClient';
 import {
   deleteSupabaseStudent,
@@ -31,6 +32,7 @@ import type {
   AdminFaqItem,
   AdminFeePackage,
   AdminFeeRecord,
+  AdminLegalDocument,
   AdminMatch,
   AdminMediaItem,
   AdminPaymentHistoryItem,
@@ -191,6 +193,7 @@ export interface AcademyPersistedState {
   gallery: AdminMediaItem[];
   facilities: AdminFacilityItem[];
   faqs: AdminFaqItem[];
+  legalDocuments: AdminLegalDocument[];
   testimonials: AdminTestimonial[];
   blogPosts: AdminBlogPost[];
   students: AdminStudent[];
@@ -202,7 +205,7 @@ export interface AcademyPersistedState {
 }
 
 const STORAGE_KEY = 'sk_academy_site_state_v1';
-const CURRENT_CONTENT_CLEANUP_VERSION = 2;
+const CURRENT_CONTENT_CLEANUP_VERSION = 3;
 
 export const CONFIRMED_PROGRAM_IDS = new Set([
   'prog-fitness',
@@ -340,12 +343,10 @@ const DEFAULT_SITE_SETTINGS: AcademySiteSettings = {
       'https://images.unsplash.com/photo-1750716413381-1c9a0d94db84?auto=format&fit=crop&w=2200&q=85',
       { fit: 'cover', posX: 62, posY: 45, scale: 1 },
     ),
-    achievements: createManagedMedia(heroImg, {
-      fit: 'cover',
-      posX: 58,
-      posY: 45,
-      scale: 1,
-    }),
+    achievements: createManagedMedia(
+      'https://images.unsplash.com/photo-1674986778924-7a33c1531443?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 55, posY: 55, scale: 1 },
+    ),
     gallery: createManagedMedia(
       'https://images.unsplash.com/photo-1779623283546-2f337cf24c85?auto=format&fit=crop&w=2200&q=85',
       { fit: 'cover', posX: 62, posY: 42, scale: 1 },
@@ -382,12 +383,10 @@ const DEFAULT_SITE_SETTINGS: AcademySiteSettings = {
       'https://images.unsplash.com/photo-1771909712748-5fca3eb92cd4?auto=format&fit=crop&w=2200&q=85',
       { fit: 'cover', posX: 60, posY: 48, scale: 1 },
     ),
-    legal: createManagedMedia(lanesImg, {
-      fit: 'cover',
-      posX: 60,
-      posY: 45,
-      scale: 1,
-    }),
+    legal: createManagedMedia(
+      'https://images.unsplash.com/photo-1728536909253-a84ce4750d33?auto=format&fit=crop&w=2200&q=85',
+      { fit: 'cover', posX: 55, posY: 50, scale: 1 },
+    ),
   },
   maintenance: {
     enabled: false,
@@ -418,97 +417,184 @@ const DEFAULT_SITE_SETTINGS: AcademySiteSettings = {
 const DEFAULT_PROGRAMS: AdminProgram[] = [
   {
     id: 'prog-fitness',
+    slug: 'fitness-agility',
     code: '01',
     title: 'Fitness',
     category: 'Skill Track',
     description:
-      'Athletic conditioning for stamina, power, speed, mobility, flexibility, and elasticity.',
+      'Targets stamina, power, speed, mobility, flexibility, and elasticity using approximately 200 exercises.',
+    focusLabel: 'Stamina · Power · Speed · Mobility · Flexibility · Elasticity',
+    introduction:
+      'Fitness training is designed to improve overall athletic conditioning, targeting stamina, power, speed, mobility, flexibility, and elasticity using approximately 200 exercises to develop movement and conditioning.',
+    skillsCovered: [
+      'Targets stamina, power, speed, mobility, flexibility, and elasticity',
+      'Uses a wide range of exercises (approximately 200 exercises) to develop physical qualities',
+      'Improves players’ overall movement and athletic conditioning',
+    ],
+    trainingApproach: [
+      'Assess the player and identify strengths and weaknesses',
+      'Work on specific conditioning areas through structured drills and practice methods',
+      'Develop physical performance progressively',
+    ],
+    scheduleAndFeeNote: 'To be confirmed',
     imagePath: lanesImg,
     published: true,
     enrolledDemoCount: 0,
   },
   {
     id: 'prog-batting',
+    slug: 'batting',
     code: '02',
     title: 'Tape Ball Batting',
     category: 'Skill Track',
     description:
-      'Player assessment and focused practice to develop shot technique, timing, control, and consistency.',
+      'Begins with assessing each player’s strengths and weaknesses, followed by approximately 20–25 practice methods per shot.',
+    focusLabel: 'Player Assessment · ~20–25 Methods Per Shot · Repetition',
+    introduction:
+      'Batting development begins with an assessment of each player’s strengths and weaknesses, followed by approximately 20–25 practice methods per shot with repetition to build technique, timing, control, and consistency.',
+    skillsCovered: [
+      'Assessment of each player’s strengths and weaknesses',
+      'Shot development using approximately 20–25 practice methods per shot',
+      'Repetition to build technique, timing, control, and consistency',
+    ],
+    trainingApproach: [
+      'Assess the player and identify strengths and weaknesses',
+      'Practise specific batting areas and shots through structured methods',
+      'Develop technique, timing, control, and consistency progressively',
+    ],
+    scheduleAndFeeNote: 'To be confirmed',
     imagePath: battingImg,
     published: true,
     enrolledDemoCount: 0,
   },
   {
     id: 'prog-bowling',
+    slug: 'fast-bowling',
     code: '03',
     title: 'Tape Ball Bowling',
     category: 'Skill Track',
-    description: 'Drills focused on bowling speed, accuracy, line, and length.',
+    description:
+      'Focuses on improving bowling speed, accuracy, line, and length through specific drills and repeated practice.',
+    focusLabel: 'Speed · Accuracy · Line · Length',
+    introduction:
+      'Bowling training focuses on improving bowling speed, accuracy, line, and length through specific drills and repeated practice.',
+    skillsCovered: [
+      'Improving bowling speed and accuracy',
+      'Developing line and length control',
+      'Specific drills and repeated practice',
+    ],
+    trainingApproach: [
+      'Assess the player and identify strengths and weaknesses',
+      'Work on specific bowling areas through targeted drills and practice methods',
+      'Develop speed, accuracy, line, and length progressively',
+    ],
+    scheduleAndFeeNote: 'To be confirmed',
     imagePath: paceImg,
     published: true,
     enrolledDemoCount: 0,
   },
   {
     id: 'prog-fielding',
+    slug: 'fielding',
     code: '04',
     title: 'Fielding',
     category: 'Skill Track',
-    description: 'Catching and ground-fielding drills for movement, reaction, and control.',
+    description:
+      'Includes short catches, fast catches, long/high catches, and ground-fielding drills for catching, movement, reaction, and control.',
+    focusLabel: 'Short Catches · Fast Catches · Long/High Catches · Ground Fielding',
+    introduction:
+      'Fielding practice includes short catches, fast catches, long/high catches, and ground-fielding drills to improve catching, movement, reaction, and control.',
+    skillsCovered: [
+      'Short catches and fast catches',
+      'Long and high catches',
+      'Ground-fielding drills to improve catching, movement, reaction, and control',
+    ],
+    trainingApproach: [
+      'Assess the player and identify strengths and weaknesses',
+      'Work on catching and ground-fielding areas through specific drills',
+      'Develop catching, movement, reaction, and control progressively',
+    ],
+    scheduleAndFeeNote: 'To be confirmed',
     imagePath: fieldingImg,
     published: true,
     enrolledDemoCount: 0,
   },
   {
     id: 'prog-keeping',
+    slug: 'wicket-keeping',
     code: '05',
     title: 'Wicket Keeping',
     category: 'Skill Track',
-    description:
-      'Low crouch alignment, soft hands against sharp tape ball bounce, lateral footwork, and rapid stumping reflexes.',
+    description: 'To be confirmed',
+    focusLabel: 'To be confirmed',
+    introduction: 'To be confirmed',
+    skillsCovered: [],
+    trainingApproach: [],
+    scheduleAndFeeNote: 'To be confirmed',
     imagePath: fieldingImg,
     published: false,
     enrolledDemoCount: 0,
   },
   {
     id: 'prog-spin',
+    slug: 'spin-bowling',
     code: '06',
     title: 'Spin Bowling',
     category: 'Skill Track',
-    description:
-      'Grip control, flight variation, and tactical stump-to-stump discipline for middle-over tape ball control.',
+    description: 'To be confirmed',
+    focusLabel: 'To be confirmed',
+    introduction: 'To be confirmed',
+    skillsCovered: [],
+    trainingApproach: [],
+    scheduleAndFeeNote: 'To be confirmed',
     imagePath: lanesImg,
     published: false,
     enrolledDemoCount: 0,
   },
   {
     id: 'prog-beginner',
+    slug: 'beginner',
     code: '07',
     title: 'Beginner Foundation Program',
     category: 'Level Track',
-    description:
-      'Structured entry coaching establishing stance balance, bowling rhythm, safe catching, and match awareness.',
+    description: 'To be confirmed',
+    focusLabel: 'To be confirmed',
+    introduction: 'To be confirmed',
+    skillsCovered: [],
+    trainingApproach: [],
+    scheduleAndFeeNote: 'To be confirmed',
     imagePath: lanesImg,
     published: false,
     enrolledDemoCount: 0,
   },
   {
     id: 'prog-advanced',
+    slug: 'advanced',
     code: '08',
     title: 'Advanced Performance Program',
     category: 'Level Track',
-    description:
-      'High-tempo scenario sessions focused on league match execution, death-over plans, and pressure decision-making.',
+    description: 'To be confirmed',
+    focusLabel: 'To be confirmed',
+    introduction: 'To be confirmed',
+    skillsCovered: [],
+    trainingApproach: [],
+    scheduleAndFeeNote: 'To be confirmed',
     imagePath: HERO_STADIUM_VISUAL,
     published: false,
     enrolledDemoCount: 0,
   },
   {
     id: 'prog-personal',
+    slug: 'personal-coaching',
     code: '09',
     title: 'Personal Coaching (1-on-1)',
     category: 'Individual Coaching',
-    description:
-      'Individual diagnostic sessions tailored around a single player’s technical batting, bowling, or keeping goals.',
+    description: 'To be confirmed',
+    focusLabel: 'To be confirmed',
+    introduction: 'To be confirmed',
+    skillsCovered: [],
+    trainingApproach: [],
+    scheduleAndFeeNote: 'To be confirmed',
     imagePath: battingImg,
     published: false,
     enrolledDemoCount: 0,
@@ -889,6 +975,7 @@ const DEFAULT_STATE: AcademyPersistedState = {
   gallery: DEFAULT_GALLERY,
   facilities: DEFAULT_FACILITIES,
   faqs: DEFAULT_FAQS,
+  legalDocuments: DEFAULT_LEGAL_DOCUMENTS,
   testimonials: [],
   blogPosts: [],
   students: [],
@@ -904,15 +991,47 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
     return DEFAULT_STATE;
   }
 
-  const needsContentCleanup = raw.contentCleanupVersion !== CURRENT_CONTENT_CLEANUP_VERSION;
+  const prevCleanupVersion = raw.contentCleanupVersion ?? 0;
+  const needsContentCleanup = prevCleanupVersion !== CURRENT_CONTENT_CLEANUP_VERSION;
+  const needsLegacySectionUpgrade = prevCleanupVersion < 2;
+  const needsDetailAndLegalUpgrade = prevCleanupVersion < 3;
 
   const rawPrograms =
     Array.isArray(raw.programs) && raw.programs.length > 0 ? raw.programs : DEFAULT_STATE.programs;
-  const normalizedPrograms = needsContentCleanup
-    ? rawPrograms.map((prog) =>
-        UNCONFIRMED_DEFAULT_PROGRAM_IDS.has(prog.id) ? { ...prog, published: false } : prog,
-      )
-    : rawPrograms;
+  const normalizedPrograms = rawPrograms.map((prog) => {
+    const def = DEFAULT_PROGRAMS.find((d) => d.id === prog.id);
+    if (needsContentCleanup && UNCONFIRMED_DEFAULT_PROGRAM_IDS.has(prog.id)) {
+      return {
+        ...prog,
+        slug: prog.slug ?? def?.slug,
+        description: needsDetailAndLegalUpgrade ? 'To be confirmed' : prog.description,
+        focusLabel: needsDetailAndLegalUpgrade ? 'To be confirmed' : prog.focusLabel,
+        introduction: needsDetailAndLegalUpgrade ? 'To be confirmed' : prog.introduction,
+        skillsCovered: needsDetailAndLegalUpgrade ? [] : prog.skillsCovered,
+        trainingApproach: needsDetailAndLegalUpgrade ? [] : prog.trainingApproach,
+        scheduleAndFeeNote: needsDetailAndLegalUpgrade ? 'To be confirmed' : prog.scheduleAndFeeNote,
+        published: false,
+      };
+    }
+    if (def) {
+      return {
+        ...prog,
+        slug: prog.slug ?? def.slug,
+        focusLabel: prog.focusLabel ?? def.focusLabel,
+        introduction: prog.introduction ?? def.introduction,
+        skillsCovered:
+          Array.isArray(prog.skillsCovered) && prog.skillsCovered.length > 0
+            ? prog.skillsCovered
+            : def.skillsCovered,
+        trainingApproach:
+          Array.isArray(prog.trainingApproach) && prog.trainingApproach.length > 0
+            ? prog.trainingApproach
+            : def.trainingApproach,
+        scheduleAndFeeNote: prog.scheduleAndFeeNote ?? def.scheduleAndFeeNote,
+      };
+    }
+    return prog;
+  });
 
   const rawGallery = Array.isArray(raw.gallery) ? raw.gallery : DEFAULT_STATE.gallery;
   const normalizedGallery = needsContentCleanup
@@ -920,9 +1039,6 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
         SEEDED_DEFAULT_GALLERY_IDS.has(item.id) ? { ...item, published: false } : item,
       )
     : rawGallery;
-
-  const prevCleanupVersion = raw.contentCleanupVersion ?? 0;
-  const needsLegacySectionUpgrade = prevCleanupVersion < 2;
 
   const LEGACY_SECTION_DEFAULTS: Record<string, { headline: string; bodyNotes: string }> = {
     achievements: {
@@ -967,6 +1083,33 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
         ]
       : DEFAULT_STATE.websiteSections;
 
+  const rawPageHeroBgObj =
+    raw.siteSettings?.pageHeroBackgrounds && typeof raw.siteSettings.pageHeroBackgrounds === 'object'
+      ? { ...raw.siteSettings.pageHeroBackgrounds }
+      : {};
+  const legacyHomeHero = rawPageHeroBgObj.home;
+  delete rawPageHeroBgObj.home;
+
+  const mergedPageHeroBg: Record<string, ManagedMediaValue> = {
+    ...DEFAULT_SITE_SETTINGS.pageHeroBackgrounds,
+    ...rawPageHeroBgObj,
+  };
+
+  if (needsDetailAndLegalUpgrade) {
+    if (mergedPageHeroBg.achievements?.src === heroImg) {
+      mergedPageHeroBg.achievements = DEFAULT_SITE_SETTINGS.pageHeroBackgrounds.achievements;
+    }
+    if (mergedPageHeroBg.legal?.src === lanesImg) {
+      mergedPageHeroBg.legal = DEFAULT_SITE_SETTINGS.pageHeroBackgrounds.legal;
+    }
+  }
+
+  const rawLegalDocs = Array.isArray(raw.legalDocuments) ? raw.legalDocuments : [];
+  const mergedLegalDocuments: AdminLegalDocument[] = DEFAULT_LEGAL_DOCUMENTS.map((def) => {
+    const saved = rawLegalDocs.find((item) => item.slug === def.slug);
+    return saved ? { ...def, ...saved } : def;
+  });
+
   return {
     contentCleanupVersion: CURRENT_CONTENT_CLEANUP_VERSION,
     siteSettings: {
@@ -1004,16 +1147,12 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
       heroMedia:
         raw.siteSettings?.heroMedia !== undefined
           ? raw.siteSettings.heroMedia
-          : DEFAULT_SITE_SETTINGS.heroMedia,
+          : legacyHomeHero !== undefined
+            ? legacyHomeHero
+            : DEFAULT_SITE_SETTINGS.heroMedia,
       aboutMedia: raw.siteSettings?.aboutMedia ?? DEFAULT_SITE_SETTINGS.aboutMedia,
       ownerMedia: raw.siteSettings?.ownerMedia ?? DEFAULT_SITE_SETTINGS.ownerMedia,
-      pageHeroBackgrounds: {
-        ...DEFAULT_SITE_SETTINGS.pageHeroBackgrounds,
-        ...(raw.siteSettings?.pageHeroBackgrounds &&
-        typeof raw.siteSettings.pageHeroBackgrounds === 'object'
-          ? raw.siteSettings.pageHeroBackgrounds
-          : {}),
-      },
+      pageHeroBackgrounds: mergedPageHeroBg,
       aboutValues: Array.isArray(raw.siteSettings?.aboutValues)
         ? raw.siteSettings.aboutValues
         : DEFAULT_SITE_SETTINGS.aboutValues,
@@ -1037,6 +1176,7 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
         ? raw.facilities
         : DEFAULT_STATE.facilities,
     faqs: Array.isArray(raw.faqs) ? raw.faqs : DEFAULT_STATE.faqs,
+    legalDocuments: mergedLegalDocuments,
     testimonials: Array.isArray(raw.testimonials) ? raw.testimonials : DEFAULT_STATE.testimonials,
     blogPosts: Array.isArray(raw.blogPosts) ? raw.blogPosts : DEFAULT_STATE.blogPosts,
     students: Array.isArray(raw.students) ? raw.students : DEFAULT_STATE.students,
@@ -1107,6 +1247,9 @@ export interface AcademyStateContextValue {
     updater: AdminFacilityItem[] | ((prev: AdminFacilityItem[]) => AdminFacilityItem[]),
   ) => void;
   setFaqs: (updater: AdminFaqItem[] | ((prev: AdminFaqItem[]) => AdminFaqItem[])) => void;
+  setLegalDocuments: (
+    updater: AdminLegalDocument[] | ((prev: AdminLegalDocument[]) => AdminLegalDocument[]),
+  ) => void;
   setTestimonials: (
     updater: AdminTestimonial[] | ((prev: AdminTestimonial[]) => AdminTestimonial[]),
   ) => void;
@@ -1422,7 +1565,20 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         reviewAdmission,
         convertAdmissionToStudent,
         updateSiteSettings: (updater) =>
-          setState((prev) => ({ ...prev, siteSettings: updater(prev.siteSettings) })),
+          setState((prev) => {
+            const nextSettings = updater(prev.siteSettings);
+            if (nextSettings.pageHeroBackgrounds && 'home' in nextSettings.pageHeroBackgrounds) {
+              const { home: _discarded, ...restHeroes } = nextSettings.pageHeroBackgrounds;
+              return {
+                ...prev,
+                siteSettings: {
+                  ...nextSettings,
+                  pageHeroBackgrounds: restHeroes,
+                },
+              };
+            }
+            return { ...prev, siteSettings: nextSettings };
+          }),
         setCoaches: (u) => updateSlice('coaches', u),
         setPrograms: (u) => updateSlice('programs', u),
         setBatches: (u) => updateSlice('batches', u),
@@ -1432,6 +1588,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         setGallery: (u) => updateSlice('gallery', u),
         setFacilities: (u) => updateSlice('facilities', u),
         setFaqs: (u) => updateSlice('faqs', u),
+        setLegalDocuments: (u) => updateSlice('legalDocuments', u),
         setTestimonials: (u) => updateSlice('testimonials', u),
         setBlogPosts: (u) => updateSlice('blogPosts', u),
         setStudents: (u) => updateSlice('students', u),

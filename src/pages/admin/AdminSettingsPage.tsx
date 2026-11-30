@@ -64,10 +64,16 @@ export function AdminSettingsPage() {
   useEffect(() => {
     setFounderName(state.siteSettings.founderName);
     setFounderRole(state.siteSettings.founderRole);
+    setLogo(state.siteSettings.logo);
+    setHeroMedia(state.siteSettings.heroMedia);
+    setAboutMedia(state.siteSettings.aboutMedia);
     setOwnerMedia(state.siteSettings.ownerMedia);
   }, [
     state.siteSettings.founderName,
     state.siteSettings.founderRole,
+    state.siteSettings.logo,
+    state.siteSettings.heroMedia,
+    state.siteSettings.aboutMedia,
     state.siteSettings.ownerMedia,
   ]);
 
@@ -158,10 +164,14 @@ export function AdminSettingsPage() {
       founderRole: founderRole.trim(),
       launchedNote: launchedNote.trim(),
       showPublicFees,
-      logo,
-      heroMedia,
-      aboutMedia,
-      ownerMedia,
+      ...(activeTab === 'logo'
+        ? {
+            logo,
+            heroMedia,
+            aboutMedia,
+            ownerMedia,
+          }
+        : {}),
       phone: phone.trim(),
       whatsappUrlOrNumber: whatsappUrlOrNumber.trim(),
       email: email.trim(),

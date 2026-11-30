@@ -1,10 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Eye, EyeOff, Pencil, Plus } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, Pencil, Plus } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { ADMIN_IMAGE_ASSETS } from '@/src/assets/branding';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import type { AdminProgram } from '@/src/types/admin';
 import { createManagedMedia, type ManagedMediaValue } from '@/src/types/media';
+import { containsUnsafeHtml } from '@/src/utils/validation';
 import {
   AdminModal,
   AdminPageHeader,
@@ -19,6 +20,13 @@ import { MediaImage } from '@/src/components/ui/MediaImage';
 import { Select } from '@/src/components/ui/Select';
 import { Textarea } from '@/src/components/ui/Textarea';
 
+function splitLines(raw: string): string[] {
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 export function AdminProgramsPage() {
   useDocumentTitle('Program Management');
   const { showToast } = useAdminToast();
@@ -28,10 +36,16 @@ export function AdminProgramsPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdminProgram | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<AdminProgram['category']>('Skill Track');
   const [description, setDescription] = useState('');
+  const [focusLabel, setFocusLabel] = useState('To be confirmed');
+  const [introduction, setIntroduction] = useState('');
+  const [skillsText, setSkillsText] = useState('');
+  const [approachText, setApproachText] = useState('');
+  const [scheduleNote, setScheduleNote] = useState('To be confirmed');
   const [programMedia, setProgramMedia] = useState<ManagedMediaValue>(
     createManagedMedia(ADMIN_IMAGE_ASSETS[0]?.path),
   );
@@ -44,19 +58,33 @@ export function AdminProgramsPage() {
 
   function openAdd() {
     setEditing(null);
+    setValidationError(null);
     setTitle('');
     setCategory('Skill Track');
     setDescription('');
+    setFocusLabel('To be confirmed');
+    setIntroduction('');
+    setSkillsText('');
+    setApproachText(
+      'Assess the player and identify strengths and weaknesses\nWork on specific areas through drills and practice methods\nDevelop performance progressively',
+    );
+    setScheduleNote('To be confirmed');
     setProgramMedia(createManagedMedia(ADMIN_IMAGE_ASSETS[0]?.path));
-    setPublished(true);
+    setPublished(false);
     setFormOpen(true);
   }
 
   function openEdit(prog: AdminProgram) {
     setEditing(prog);
+    setValidationError(null);
     setTitle(prog.title);
     setCategory(prog.category);
     setDescription(prog.description);
+    setFocusLabel(prog.focusLabel ?? 'To be confirmed');
+    setIntroduction(prog.introduction ?? prog.description);
+    setSkillsText((prog.skillsCovered ?? []).join('\n'));
+    setApproachText((prog.trainingApproach ?? []).join('\n'));
+    setScheduleNote(prog.scheduleAndFeeNote ?? 'To be confirmed');
     setProgramMedia(createManagedMedia(prog.imagePath, prog.imageTransform));
     setPublished(prog.published);
     setFormOpen(true);
@@ -64,9 +92,34 @@ export function AdminProgramsPage() {
 
   function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!title.trim() || !description.trim()) return;
+    setValidationError(null);
+
+    if (!title.trim() || !description.trim()) {
+      setValidationError('Program title and short summary are required.');
+      return;
+    }
+
+    if (
+      containsUnsafeHtml([
+        title,
+        description,
+        focusLabel,
+        introduction,
+        skillsText,
+        approachText,
+        scheduleNote,
+      ])
+    ) {
+      setValidationError('HTML tags (< or >) are not allowed in program fields.');
+      return;
+    }
 
     const imagePath = programMedia.src || ADMIN_IMAGE_ASSETS[0]?.path || '';
+    const cleanedSkills = splitLines(skillsText);
+    const cleanedApproach = splitLines(approachText);
+    const cleanedFocus = focusLabel.trim() || 'To be confirmed';
+    const cleanedIntro = introduction.trim() || description.trim() || 'To be confirmed';
+    const cleanedScheduleNote = scheduleNote.trim() || 'To be confirmed';
 
     if (editing) {
       setPrograms((prev) =>
@@ -77,6 +130,11 @@ export function AdminProgramsPage() {
                 title: title.trim(),
                 category,
                 description: description.trim(),
+                focusLabel: cleanedFocus,
+                introduction: cleanedIntro,
+                skillsCovered: cleanedSkills,
+                trainingApproach: cleanedApproach,
+                scheduleAndFeeNote: cleanedScheduleNote,
                 imagePath,
                 imageTransform: programMedia.transform,
                 published,
@@ -92,6 +150,11 @@ export function AdminProgramsPage() {
         title: title.trim(),
         category,
         description: description.trim(),
+        focusLabel: cleanedFocus,
+        introduction: cleanedIntro,
+        skillsCovered: cleanedSkills,
+        trainingApproach: cleanedApproach,
+        scheduleAndFeeNote: cleanedScheduleNote,
         imagePath,
         imageTransform: programMedia.transform,
         published,
@@ -118,7 +181,7 @@ export function AdminProgramsPage() {
     <div className="space-y-5">
       <AdminPageHeader
         title="Training Programs Management"
-        description="Manage academy coaching tracks, descriptions, imagery, and publish visibility."
+        description="Manage academy coaching tracks, detail-page content, imagery, and publish visibility."
         actions={
           <Button type="button" variant="primary" size="sm" onClick={openAdd}>
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -206,7 +269,7 @@ export function AdminProgramsPage() {
       <AdminModal
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        title={editing ? 'Edit Training Program' : 'Add Training Program'}
+        title={editing ? 'Edit Training Program & Detail Page' : 'Add Training Program'}
         maxWidth="xl"
       >
         <form onSubmit={handleSave} className="space-y-4">
@@ -224,7 +287,7 @@ export function AdminProgramsPage() {
               label="Program Title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Wicket Keeping"
+              placeholder="e.g. Fitness"
               required
             />
             <Select
@@ -239,11 +302,51 @@ export function AdminProgramsPage() {
             />
           </div>
 
+          <Input
+            label="Track Focus Label (Shown in Detail Hero Aside)"
+            value={focusLabel}
+            onChange={(e) => setFocusLabel(e.target.value)}
+            placeholder="To be confirmed"
+          />
+
           <Textarea
-            label="Program Description"
+            label="Card Summary Description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
+            rows={2}
             required
+          />
+
+          <Textarea
+            label="Detail Page Introduction"
+            value={introduction}
+            onChange={(e) => setIntroduction(e.target.value)}
+            placeholder="Confirmed overview shown on the program detail page..."
+            rows={3}
+          />
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Textarea
+              label="Confirmed Training Focus Points (One per line)"
+              value={skillsText}
+              onChange={(e) => setSkillsText(e.target.value)}
+              placeholder="Enter one confirmed focus item per line (leave empty to show To be confirmed)"
+              rows={4}
+            />
+            <Textarea
+              label="Training Approach Steps (One per line)"
+              value={approachText}
+              onChange={(e) => setApproachText(e.target.value)}
+              placeholder="Assess the player..."
+              rows={4}
+            />
+          </div>
+
+          <Input
+            label="Schedule & Batch Placement Note"
+            value={scheduleNote}
+            onChange={(e) => setScheduleNote(e.target.value)}
+            placeholder="To be confirmed"
           />
 
           <label className="inline-flex items-center gap-2.5 text-sm text-[#07152C] dark:text-[#E2E8F0] cursor-pointer">
@@ -253,8 +356,18 @@ export function AdminProgramsPage() {
               onChange={(e) => setPublished(e.target.checked)}
               className="h-4 w-4 accent-[#D5A52B]"
             />
-            <span>Visible on public Training Programs listing</span>
+            <span>Visible on public Training Programs listing &amp; detail route</span>
           </label>
+
+          {validationError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-[10px] border border-[#C8202B]/30 bg-[#C8202B]/10 px-3.5 py-2.5 text-xs font-semibold text-[#C8202B] dark:border-[#F87171]/35 dark:text-[#FCA5A5]"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{validationError}</span>
+            </div>
+          )}
 
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
             <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>

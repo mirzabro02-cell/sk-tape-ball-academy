@@ -163,9 +163,13 @@ export function FeesPage() {
               title="Fee & Payment Overview"
               description="Official fee breakdown and payment policy maintained by academy administration."
               action={
-                <Button to="/refund-policy" variant="outline" size="sm" shape="pill">
-                  Refund Policy
-                </Button>
+                state.legalDocuments.some(
+                  (doc) => doc.slug === 'refund-policy' && doc.published,
+                ) ? (
+                  <Button to="/refund-policy" variant="outline" size="sm" shape="pill">
+                    Refund Policy
+                  </Button>
+                ) : undefined
               }
             />
 
