@@ -56,6 +56,30 @@ export interface AcademyMaintenanceSettings {
   backgroundMedia: ManagedMediaValue;
 }
 
+export interface PublicPageHeroDefinition {
+  key: string;
+  label: string;
+  path: string;
+}
+
+export const PUBLIC_PAGE_HERO_DEFINITIONS: PublicPageHeroDefinition[] = [
+  { key: 'home', label: 'Home Page', path: '/' },
+  { key: 'about', label: 'About Us', path: '/about' },
+  { key: 'programs', label: 'Training Programs', path: '/programs' },
+  { key: 'coaches', label: 'Coaches', path: '/coaches' },
+  { key: 'matches', label: 'Matches & Events', path: '/matches' },
+  { key: 'achievements', label: 'Achievements', path: '/achievements' },
+  { key: 'gallery', label: 'Gallery', path: '/gallery' },
+  { key: 'updates', label: 'Updates & News', path: '/updates' },
+  { key: 'contact', label: 'Contact Us', path: '/contact' },
+  { key: 'admissions', label: 'Admissions', path: '/admissions' },
+  { key: 'schedule', label: 'Batches & Schedule', path: '/schedule' },
+  { key: 'facilities', label: 'Facilities', path: '/facilities' },
+  { key: 'fees', label: 'Fees & Plans', path: '/fees' },
+  { key: 'faqs', label: 'FAQs', path: '/faqs' },
+  { key: 'register', label: 'Player Registration', path: '/register' },
+];
+
 export interface AcademySiteSettings {
   academyName: string;
   shortName: string;
@@ -79,6 +103,7 @@ export interface AcademySiteSettings {
   heroMedia: ManagedMediaValue;
   aboutMedia: ManagedMediaValue;
   ownerMedia: ManagedMediaValue;
+  pageHeroBackgrounds: Record<string, ManagedMediaValue>;
   maintenance: AcademyMaintenanceSettings;
   showPublicFees: boolean;
   seoTitle: string;
@@ -152,6 +177,7 @@ const DEFAULT_SITE_SETTINGS: AcademySiteSettings = {
   heroMedia: createManagedMedia(HERO_STADIUM_VISUAL, { fit: 'cover', posX: 70, posY: 35, scale: 1 }),
   aboutMedia: createManagedMedia(lanesImg, { fit: 'cover', posX: 50, posY: 50, scale: 1 }),
   ownerMedia: createManagedMedia(null, { fit: 'cover', posX: 50, posY: 25, scale: 1 }),
+  pageHeroBackgrounds: {},
   maintenance: {
     enabled: false,
     heading: "We're Under Maintenance",
@@ -502,11 +528,17 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
         ...(raw.siteSettings?.socials ?? {}),
       },
       logo: raw.siteSettings?.logo ?? DEFAULT_SITE_SETTINGS.logo,
-      heroMedia: raw.siteSettings?.heroMedia?.src
-        ? raw.siteSettings.heroMedia
-        : DEFAULT_SITE_SETTINGS.heroMedia,
+      heroMedia:
+        raw.siteSettings?.heroMedia !== undefined
+          ? raw.siteSettings.heroMedia
+          : DEFAULT_SITE_SETTINGS.heroMedia,
       aboutMedia: raw.siteSettings?.aboutMedia ?? DEFAULT_SITE_SETTINGS.aboutMedia,
       ownerMedia: raw.siteSettings?.ownerMedia ?? DEFAULT_SITE_SETTINGS.ownerMedia,
+      pageHeroBackgrounds:
+        raw.siteSettings?.pageHeroBackgrounds &&
+        typeof raw.siteSettings.pageHeroBackgrounds === 'object'
+          ? raw.siteSettings.pageHeroBackgrounds
+          : DEFAULT_SITE_SETTINGS.pageHeroBackgrounds,
       aboutValues: Array.isArray(raw.siteSettings?.aboutValues)
         ? raw.siteSettings.aboutValues
         : DEFAULT_SITE_SETTINGS.aboutValues,

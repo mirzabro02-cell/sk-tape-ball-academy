@@ -23,8 +23,6 @@ export function MainLayout() {
     location.pathname === '/programs' ||
     location.pathname === '/coaches';
 
-  const isCoachesRoute = location.pathname === '/coaches';
-
   return (
     <div className="min-h-screen flex flex-col overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors duration-200">
       <a
@@ -46,13 +44,7 @@ export function MainLayout() {
 
       <main
         id="main-content"
-        className={
-          isCoachesRoute
-            ? 'flex-1'
-            : isEdgeToEdgePage
-              ? 'flex-1 pb-12 sm:pb-16'
-              : 'flex-1 pt-5 pb-12 sm:pt-8 sm:pb-16'
-        }
+        className={isEdgeToEdgePage ? 'flex-1 pb-12 sm:pb-16' : 'flex-1 pt-5 pb-12 sm:pt-8 sm:pb-16'}
       >
         {isEdgeToEdgePage ? (
           <PageTransition key={location.pathname}>

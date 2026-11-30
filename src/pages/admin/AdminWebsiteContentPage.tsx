@@ -3,11 +3,18 @@ import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, CheckCircle2, Eye, EyeOff, Globe, Save, X } from 'lucide-react';
 import heroImg from '@/src/assets/images/hero_cricket_academy_1795439223672.jpg';
 import lanesImg from '@/src/assets/images/academy_training_lanes_1795439225599.jpg';
+import battingImg from '@/src/assets/images/drill_power_batting_1795439224792.jpg';
+import paceImg from '@/src/assets/images/drill_pace_bowling_1795439224452.jpg';
+import fieldingImg from '@/src/assets/images/drill_fielding_agility_1795439226739.jpg';
 import { HERO_STADIUM_VISUAL } from '@/src/assets/branding';
-import { useAcademyState } from '@/src/context/AcademyStateContext';
+import {
+  PUBLIC_PAGE_HERO_DEFINITIONS,
+  useAcademyState,
+} from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { useScrollLock } from '@/src/hooks/useScrollLock';
 import type { AdminWebsiteContentSection } from '@/src/types/admin';
+import { createManagedMedia } from '@/src/types/media';
 import { containsUnsafeHtml } from '@/src/utils/validation';
 import { AdminPageHeader, AdminStatusBadge } from '@/src/components/admin/AdminPrimitives';
 import { ImageManager } from '@/src/components/admin/ImageManager';
@@ -16,7 +23,19 @@ import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
 import { Input } from '@/src/components/ui/Input';
 import { MediaImage } from '@/src/components/ui/MediaImage';
+import { Select } from '@/src/components/ui/Select';
 import { Textarea } from '@/src/components/ui/Textarea';
+
+const SECTION_TO_PAGE_KEY: Record<string, string> = {
+  about: 'about',
+  programs: 'programs',
+  coaches: 'coaches',
+  matches: 'matches',
+  achievements: 'achievements',
+  gallery: 'gallery',
+  blog: 'updates',
+  contact: 'contact',
+};
 
 export function AdminWebsiteContentPage() {
   useDocumentTitle('Website Content Management');
@@ -25,6 +44,7 @@ export function AdminWebsiteContentPage() {
 
   const sections = state.websiteSections;
   const [selectedId, setSelectedId] = useState(sections[0]?.id ?? 'hero');
+  const [selectedHeroPageKey, setSelectedHeroPageKey] = useState('coaches');
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [valuesDraft, setValuesDraft] = useState(state.siteSettings.aboutValues.join(', '));
 
@@ -132,6 +152,41 @@ export function AdminWebsiteContentPage() {
 
   if (!activeSection) return null;
   const isVisible = activeSection.visible !== false;
+  const activePageHeroKey = SECTION_TO_PAGE_KEY[activeSection.id];
+  const activePageHeroDef = PUBLIC_PAGE_HERO_DEFINITIONS.find((p) => p.key === activePageHeroKey);
+
+  const heroPresetAssets = [
+    { label: 'Stadium Tape Ball Action Hero', src: HERO_STADIUM_VISUAL },
+    { label: 'Floodlit Pitch Backdrop', src: heroImg },
+    { label: 'Practice Lanes', src: lanesImg },
+    { label: 'Power Batting Drill', src: battingImg },
+    { label: 'Pace Bowling Drill', src: paceImg },
+    { label: 'Fielding & Catching', src: fieldingImg },
+  ];
+
+  const selectedPageHeroDef =
+    PUBLIC_PAGE_HERO_DEFINITIONS.find((p) => p.key === selectedHeroPageKey) ??
+    PUBLIC_PAGE_HERO_DEFINITIONS[0];
+
+  const selectedPageHeroValue =
+    selectedPageHeroDef.key === 'home'
+      ? state.siteSettings.heroMedia
+      : (state.siteSettings.pageHeroBackgrounds?.[selectedPageHeroDef.key] ??
+          createManagedMedia(null));
+
+  function handleSelectedPageHeroChange(next: typeof selectedPageHeroValue) {
+    if (selectedPageHeroDef.key === 'home') {
+      updateSiteSettings((prev) => ({ ...prev, heroMedia: next }));
+      return;
+    }
+    updateSiteSettings((prev) => ({
+      ...prev,
+      pageHeroBackgrounds: {
+        ...(prev.pageHeroBackgrounds ?? {}),
+        [selectedPageHeroDef.key]: next,
+      },
+    }));
+  }
 
   return (
     <div className="space-y-5">
@@ -316,18 +371,41 @@ export function AdminWebsiteContentPage() {
               {activeSection.id === 'hero' && (
                 <div className="border-t border-[#E2E8F0] pt-4 dark:border-white/10">
                   <ImageManager
-                    label="Hero Backdrop Image"
+                    label="Home Hero Backdrop Image"
+                    emptyPlaceholderLabel="Using Navy/Gold Theme (No Photo)"
                     value={state.siteSettings.heroMedia}
                     onChange={(heroMedia) =>
                       updateSiteSettings((prev) => ({ ...prev, heroMedia }))
                     }
                     aspectRatio="16/9"
-                    presetAssets={[
-                      { label: 'Stadium Tape Ball Action Hero', src: HERO_STADIUM_VISUAL },
-                      { label: 'Floodlit Pitch Backdrop', src: heroImg },
-                      { label: 'Practice Lanes', src: lanesImg },
-                    ]}
+                    presetAssets={heroPresetAssets}
                     storageFolder="hero"
+                  />
+                </div>
+              )}
+
+              {activePageHeroKey && activePageHeroDef && (
+                <div className="border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  <ImageManager
+                    label={`${activePageHeroDef.label} Page Hero Background`}
+                    emptyPlaceholderLabel="Using Navy/Gold Theme (No Photo)"
+                    helperText={`Optional custom hero background for ${activePageHeroDef.path}. Leave empty to use the academy navy and gold theme background.`}
+                    value={
+                      state.siteSettings.pageHeroBackgrounds?.[activePageHeroKey] ??
+                      createManagedMedia(null)
+                    }
+                    onChange={(nextBg) =>
+                      updateSiteSettings((prev) => ({
+                        ...prev,
+                        pageHeroBackgrounds: {
+                          ...(prev.pageHeroBackgrounds ?? {}),
+                          [activePageHeroKey]: nextBg,
+                        },
+                      }))
+                    }
+                    aspectRatio="16/9"
+                    presetAssets={heroPresetAssets}
+                    storageFolder={`page-heroes/${activePageHeroKey}`}
                   />
                 </div>
               )}
@@ -472,6 +550,44 @@ export function AdminWebsiteContentPage() {
                 </div>
               </div>
             </form>
+          </Card>
+
+          <Card padding="lg" className="mt-6 space-y-4">
+            <div className="border-b border-[#E2E8F0] pb-3 dark:border-white/10">
+              <h2 className="text-base font-bold text-[#07152C] dark:text-white">
+                Page-Specific Hero Backgrounds
+              </h2>
+              <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">
+                Assign, preview, replace, adjust framing, or remove hero backgrounds per public page. Pages without an image use the navy and gold theme background.
+              </p>
+            </div>
+
+            <Select
+              label="Select Public Page"
+              value={selectedHeroPageKey}
+              onChange={(e) => setSelectedHeroPageKey(e.target.value)}
+              options={PUBLIC_PAGE_HERO_DEFINITIONS.map((page) => {
+                const hasCustom =
+                  page.key === 'home'
+                    ? Boolean(state.siteSettings.heroMedia?.src)
+                    : Boolean(state.siteSettings.pageHeroBackgrounds?.[page.key]?.src);
+                return {
+                  value: page.key,
+                  label: `${page.label} (${page.path}) — ${hasCustom ? 'Custom Image' : 'Navy/Gold Theme'}`,
+                };
+              })}
+            />
+
+            <ImageManager
+              label={`${selectedPageHeroDef.label} Hero Background`}
+              emptyPlaceholderLabel="Using Navy/Gold Theme (No Photo)"
+              helperText={`Applies only to ${selectedPageHeroDef.path}. Changes save immediately with your focal position and zoom settings.`}
+              value={selectedPageHeroValue}
+              onChange={handleSelectedPageHeroChange}
+              aspectRatio="16/9"
+              presetAssets={heroPresetAssets}
+              storageFolder={`page-heroes/${selectedPageHeroDef.key}`}
+            />
           </Card>
         </div>
       </div>

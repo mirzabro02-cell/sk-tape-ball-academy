@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, CalendarDays, Compass, MapPin, Target } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import heroImg from '@/src/assets/images/hero_cricket_academy_1795439223672.jpg';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { ABOUT_PAGE_CONTENT } from '@/src/data/academyInfo';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
@@ -9,7 +8,7 @@ import { sanitizeConfirmedText } from '@/src/utils/validation';
 import { PageContainer } from '@/src/components/layout/PageContainer';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
-import { buildMediaTransformStyle, MediaImage } from '@/src/components/ui/MediaImage';
+import { buildMediaTransformStyle } from '@/src/components/ui/MediaImage';
 import { SectionHeader } from '@/src/components/ui/SectionHeader';
 
 export function AboutPage() {
@@ -18,12 +17,20 @@ export function AboutPage() {
   const { siteSettings } = state;
 
   const [ownerImgError, setOwnerImgError] = useState(false);
+  const [heroBgError, setHeroBgError] = useState(false);
 
   const ownerPhotoSrc = siteSettings.ownerMedia?.src?.trim() || null;
   useEffect(() => {
     setOwnerImgError(false);
   }, [ownerPhotoSrc]);
 
+  const aboutHeroBg = siteSettings.pageHeroBackgrounds?.about;
+  const aboutHeroBgSrc = aboutHeroBg?.src?.trim() || null;
+  useEffect(() => {
+    setHeroBgError(false);
+  }, [aboutHeroBgSrc]);
+
+  const hasHeroBg = Boolean(aboutHeroBgSrc) && !heroBgError;
   const hasOwnerPhoto = Boolean(ownerPhotoSrc) && !ownerImgError;
 
   const academyName = sanitizeConfirmedText(siteSettings.academyName) || ABOUT_PAGE_CONTENT.title;
@@ -58,26 +65,30 @@ export function AboutPage() {
       {/* Full-Bleed Edge-to-Edge Hero Directly Beneath Top Navigation */}
       <section
         aria-labelledby="about-hero-heading"
-        className="relative w-full overflow-hidden border-b border-white/10 bg-[#07152C] text-white"
+        className="relative w-full overflow-hidden border-b border-white/10 bg-gradient-to-br from-[#07152C] via-[#101D35] to-[#050D1B] text-white"
       >
-        <div className="absolute inset-0">
-          <MediaImage
-            src={heroImg}
-            alt="Evening floodlit cricket training ground at SK Tape Ball Academy"
-            transform={{ fit: 'cover', posX: 50, posY: 45, scale: 1 }}
-            fallbackLabel={academyName}
-            priority
-            className="h-full w-full"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-[#050D1B]/95 via-[#07152C]/82 to-[#07152C]/45 sm:via-[#07152C]/72 sm:to-[#07152C]/30"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#050D1B]/80 via-transparent to-[#07152C]/35"
-          />
-        </div>
+        {hasHeroBg && aboutHeroBgSrc ? (
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+            <img
+              src={aboutHeroBgSrc}
+              alt=""
+              loading="eager"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={() => setHeroBgError(true)}
+              style={buildMediaTransformStyle(aboutHeroBg?.transform)}
+              className="h-full w-full"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#050D1B]/95 via-[#07152C]/82 to-[#07152C]/45 sm:via-[#07152C]/72 sm:to-[#07152C]/30" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#050D1B]/80 via-transparent to-[#07152C]/35" />
+          </div>
+        ) : (
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+            <div className="absolute -top-24 -right-24 h-72 w-72 rounded-full bg-[#D5A83C]/14 blur-3xl" />
+            <div className="absolute -left-24 -bottom-24 h-64 w-64 rounded-full bg-[#1E3F73]/30 blur-3xl" />
+            <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-[#D5A83C]/60 to-transparent" />
+          </div>
+        )}
 
         <PageContainer className="relative z-10 flex min-h-[340px] sm:min-h-[400px] lg:min-h-[440px] items-center py-12 sm:py-16">
           <div className="max-w-2xl space-y-4 sm:space-y-5">
