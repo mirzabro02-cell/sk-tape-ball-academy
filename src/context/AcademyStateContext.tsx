@@ -27,6 +27,7 @@ import type {
   AdminBatch,
   AdminBlogPost,
   AdminCoach,
+  AdminFacilityItem,
   AdminFeePackage,
   AdminFeeRecord,
   AdminMatch,
@@ -128,6 +129,7 @@ export interface AcademyPersistedState {
   matches: AdminMatch[];
   achievements: AdminAchievement[];
   gallery: AdminMediaItem[];
+  facilities: AdminFacilityItem[];
   testimonials: AdminTestimonial[];
   blogPosts: AdminBlogPost[];
   students: AdminStudent[];
@@ -211,7 +213,7 @@ const DEFAULT_SITE_SETTINGS: AcademySiteSettings = {
     about: createManagedMedia(ABOUT_HERO_GROUND_VISUAL, {
       fit: 'cover',
       posX: 55,
-      posY: 50,
+      posY: 65,
       scale: 1,
     }),
   },
@@ -404,6 +406,58 @@ const DEFAULT_GALLERY: AdminMediaItem[] = [
   },
 ];
 
+const DEFAULT_FACILITIES: AdminFacilityItem[] = [
+  {
+    id: 'fac-ground',
+    title: 'Cricket Ground',
+    category: 'Ground & Nets',
+    description: '',
+    published: false,
+  },
+  {
+    id: 'fac-nets',
+    title: 'Practice Nets',
+    category: 'Ground & Nets',
+    description: '',
+    published: false,
+  },
+  {
+    id: 'fac-equipment',
+    title: 'Batting & Bowling Equipment',
+    category: 'Training Equipment',
+    description: '',
+    published: false,
+  },
+  {
+    id: 'fac-fitness',
+    title: 'Fitness Area',
+    category: 'Fitness & Conditioning',
+    description: '',
+    published: false,
+  },
+  {
+    id: 'fac-changing',
+    title: 'Changing Area',
+    category: 'Player Amenities',
+    description: '',
+    published: false,
+  },
+  {
+    id: 'fac-water',
+    title: 'Drinking Water',
+    category: 'Player Amenities',
+    description: '',
+    published: false,
+  },
+  {
+    id: 'fac-first-aid',
+    title: 'First Aid',
+    category: 'Player Amenities',
+    description: '',
+    published: false,
+  },
+];
+
 const DEFAULT_WEBSITE_SECTIONS: AdminWebsiteContentSection[] = [
   {
     id: 'hero',
@@ -485,6 +539,17 @@ const DEFAULT_WEBSITE_SECTIONS: AdminWebsiteContentSection[] = [
     published: true,
   },
   {
+    id: 'facilities',
+    label: 'Facilities',
+    headline: 'Training Ground & Facilities',
+    subheadline: 'Sabzazar, Lahore · Confirmed facilities and practice spaces managed by Admin',
+    ctaLabel: 'View Facilities',
+    bodyNotes: 'Controls confirmed facility items displayed publicly on /facilities.',
+    lastUpdatedLabel: 'Published',
+    visible: true,
+    published: true,
+  },
+  {
     id: 'testimonials',
     label: 'Testimonials',
     headline: 'Parent & Player Feedback',
@@ -540,6 +605,7 @@ const DEFAULT_STATE: AcademyPersistedState = {
   matches: [],
   achievements: [],
   gallery: DEFAULT_GALLERY,
+  facilities: DEFAULT_FACILITIES,
   testimonials: [],
   blogPosts: [],
   students: [],
@@ -613,6 +679,10 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
     matches: Array.isArray(raw.matches) ? raw.matches : DEFAULT_STATE.matches,
     achievements: Array.isArray(raw.achievements) ? raw.achievements : DEFAULT_STATE.achievements,
     gallery: normalizedGallery,
+    facilities:
+      Array.isArray(raw.facilities) && raw.facilities.length > 0
+        ? raw.facilities
+        : DEFAULT_STATE.facilities,
     testimonials: Array.isArray(raw.testimonials) ? raw.testimonials : DEFAULT_STATE.testimonials,
     blogPosts: Array.isArray(raw.blogPosts) ? raw.blogPosts : DEFAULT_STATE.blogPosts,
     students: Array.isArray(raw.students) ? raw.students : DEFAULT_STATE.students,
@@ -691,6 +761,9 @@ export interface AcademyStateContextValue {
     updater: AdminAchievement[] | ((prev: AdminAchievement[]) => AdminAchievement[]),
   ) => void;
   setGallery: (updater: AdminMediaItem[] | ((prev: AdminMediaItem[]) => AdminMediaItem[])) => void;
+  setFacilities: (
+    updater: AdminFacilityItem[] | ((prev: AdminFacilityItem[]) => AdminFacilityItem[]),
+  ) => void;
   setTestimonials: (
     updater: AdminTestimonial[] | ((prev: AdminTestimonial[]) => AdminTestimonial[]),
   ) => void;
@@ -1014,6 +1087,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         setMatches: (u) => updateSlice('matches', u),
         setAchievements: (u) => updateSlice('achievements', u),
         setGallery: (u) => updateSlice('gallery', u),
+        setFacilities: (u) => updateSlice('facilities', u),
         setTestimonials: (u) => updateSlice('testimonials', u),
         setBlogPosts: (u) => updateSlice('blogPosts', u),
         setStudents: (u) => updateSlice('students', u),

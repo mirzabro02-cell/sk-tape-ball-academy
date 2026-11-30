@@ -1,6 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, CheckCircle2, Eye, EyeOff, Globe, Save, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Globe,
+  Pencil,
+  Plus,
+  Save,
+  Trash2,
+  X,
+} from 'lucide-react';
 import heroImg from '@/src/assets/images/hero_cricket_academy_1795439223672.jpg';
 import lanesImg from '@/src/assets/images/academy_training_lanes_1795439225599.jpg';
 import battingImg from '@/src/assets/images/drill_power_batting_1795439224792.jpg';
@@ -13,7 +25,7 @@ import {
 } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { useScrollLock } from '@/src/hooks/useScrollLock';
-import type { AdminWebsiteContentSection } from '@/src/types/admin';
+import type { AdminFacilityItem, AdminWebsiteContentSection } from '@/src/types/admin';
 import { createManagedMedia } from '@/src/types/media';
 import { containsUnsafeHtml } from '@/src/utils/validation';
 import { AdminPageHeader, AdminStatusBadge } from '@/src/components/admin/AdminPrimitives';
@@ -33,20 +45,29 @@ const SECTION_TO_PAGE_KEY: Record<string, string> = {
   matches: 'matches',
   achievements: 'achievements',
   gallery: 'gallery',
+  facilities: 'facilities',
   blog: 'updates',
   contact: 'contact',
 };
 
+const FACILITY_CATEGORY_OPTIONS: { value: AdminFacilityItem['category']; label: string }[] = [
+  { value: 'Ground & Nets', label: 'Ground & Nets' },
+  { value: 'Training Equipment', label: 'Training Equipment' },
+  { value: 'Fitness & Conditioning', label: 'Fitness & Conditioning' },
+  { value: 'Player Amenities', label: 'Player Amenities' },
+];
+
 export function AdminWebsiteContentPage() {
   useDocumentTitle('Website Content Management');
   const { showToast } = useAdminToast();
-  const { state, setWebsiteSections, updateSiteSettings } = useAcademyState();
+  const { state, setWebsiteSections, setFacilities, updateSiteSettings } = useAcademyState();
 
   const sections = state.websiteSections;
   const [selectedId, setSelectedId] = useState(sections[0]?.id ?? 'hero');
   const [selectedHeroPageKey, setSelectedHeroPageKey] = useState('coaches');
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [valuesDraft, setValuesDraft] = useState(state.siteSettings.aboutValues.join(', '));
+  const [editingFacilityId, setEditingFacilityId] = useState<string | null>(null);
 
   useEffect(() => {
     setValuesDraft(state.siteSettings.aboutValues.join(', '));
@@ -89,6 +110,34 @@ export function AdminWebsiteContentPage() {
     });
   }
 
+  function addFacilityItem() {
+    const newId = `fac-${Date.now()}`;
+    const newItem: AdminFacilityItem = {
+      id: newId,
+      title: 'New Facility Item',
+      category: 'Ground & Nets',
+      description: '',
+      published: false,
+    };
+    setFacilities((prev) => [...prev, newItem]);
+    setEditingFacilityId(newId);
+    showToast('Facility Added', 'Enter confirmed details and publish when ready.');
+  }
+
+  function updateFacilityItem(id: string, patch: Partial<AdminFacilityItem>) {
+    setFacilities((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    );
+  }
+
+  function deleteFacilityItem(id: string) {
+    setFacilities((prev) => prev.filter((item) => item.id !== id));
+    if (editingFacilityId === id) {
+      setEditingFacilityId(null);
+    }
+    showToast('Facility Removed', 'Facility item deleted from CMS.', 'warning');
+  }
+
   function saveCurrentSection(publish = false) {
     if (!activeSection) return;
     const fieldsToCheck = [
@@ -106,6 +155,11 @@ export function AdminWebsiteContentPage() {
         state.siteSettings.aboutVision,
         valuesDraft,
       );
+    }
+    if (activeSection.id === 'facilities') {
+      for (const item of state.facilities) {
+        fieldsToCheck.push(item.title, item.description);
+      }
     }
 
     if (containsUnsafeHtml(fieldsToCheck)) {
@@ -416,12 +470,12 @@ export function AdminWebsiteContentPage() {
                   <ImageManager
                     label="Owner Photo"
                     emptyPlaceholderLabel="Add Owner Photo"
-                    helperText="Upload an actual portrait of Founder / Owner Sami Khan for the About page hero and Founder Story. Adjust crop, zoom, fit, and focal position to keep the subject visible on desktop and mobile; leave empty to display a generic silhouette placeholder in the hero."
+                    helperText="Upload an actual portrait of Founder / Owner Sami Khan for the Founder Story section on the About page. Adjust crop, zoom, fit, and focal position to keep the subject visible on desktop and mobile; leave empty to display a neutral silhouette placeholder."
                     value={state.siteSettings.ownerMedia}
                     onChange={(ownerMedia) =>
                       updateSiteSettings((prev) => ({ ...prev, ownerMedia }))
                     }
-                    aspectRatio="4/5"
+                    aspectRatio="4/3"
                     defaultTransform={{ fit: 'cover', posX: 50, posY: 25, scale: 1 }}
                     storageFolder="owner"
                   />
@@ -520,6 +574,185 @@ export function AdminWebsiteContentPage() {
                     ]}
                     storageFolder="about"
                   />
+                </div>
+              )}
+
+              {activeSection.id === 'facilities' && (
+                <div className="space-y-4 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#07152C] dark:text-white">
+                        Confirmed Academy Facilities ({state.facilities.length})
+                      </h3>
+                      <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">
+                        Only items with a confirmed title, description, and Published enabled appear
+                        publicly on /facilities.
+                      </p>
+                    </div>
+                    <Button type="button" variant="primary" size="sm" onClick={addFacilityItem}>
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Add Facility</span>
+                    </Button>
+                  </div>
+
+                  <div className="space-y-3">
+                    {state.facilities.map((facility) => {
+                      const isExpanded = editingFacilityId === facility.id;
+                      const isReadyToPublish = Boolean(
+                        facility.title.trim() && facility.description.trim(),
+                      );
+                      return (
+                        <div
+                          key={facility.id}
+                          className="rounded-[14px] border border-[#E2E8F0] bg-[#F5F7FA]/60 p-4 space-y-3 dark:border-white/10 dark:bg-[#07152C]/60"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#9EB2CE]">
+                                {facility.category}
+                              </p>
+                              <p className="text-sm font-bold text-[#07152C] dark:text-white truncate">
+                                {facility.title || 'Untitled Facility'}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <AdminStatusBadge
+                                label={
+                                  facility.published && isReadyToPublish ? 'Published' : 'Hidden'
+                                }
+                                variant={
+                                  facility.published && isReadyToPublish ? 'success' : 'neutral'
+                                }
+                              />
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  if (!facility.published && !isReadyToPublish) {
+                                    showToast(
+                                      'Description Required',
+                                      'Add a confirmed description before publishing this facility.',
+                                      'warning',
+                                    );
+                                    setEditingFacilityId(facility.id);
+                                    return;
+                                  }
+                                  updateFacilityItem(facility.id, {
+                                    published: !facility.published,
+                                  });
+                                }}
+                              >
+                                {facility.published && isReadyToPublish ? (
+                                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                                ) : (
+                                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                )}
+                                <span>
+                                  {facility.published && isReadyToPublish ? 'Hide' : 'Publish'}
+                                </span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() =>
+                                  setEditingFacilityId(isExpanded ? null : facility.id)
+                                }
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{isExpanded ? 'Close' : 'Edit'}</span>
+                              </Button>
+                              <button
+                                type="button"
+                                onClick={() => deleteFacilityItem(facility.id)}
+                                aria-label={`Delete ${facility.title}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#C8202B]/30 text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/35 dark:text-[#FCA5A5] cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="space-y-4 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <Input
+                                  label="Facility Title"
+                                  value={facility.title}
+                                  onChange={(e) =>
+                                    updateFacilityItem(facility.id, { title: e.target.value })
+                                  }
+                                  required
+                                />
+                                <Select
+                                  label="Category"
+                                  value={facility.category}
+                                  onChange={(e) =>
+                                    updateFacilityItem(facility.id, {
+                                      category: e.target.value as AdminFacilityItem['category'],
+                                    })
+                                  }
+                                  options={FACILITY_CATEGORY_OPTIONS}
+                                />
+                              </div>
+
+                              <Textarea
+                                label="Confirmed Description"
+                                value={facility.description}
+                                onChange={(e) =>
+                                  updateFacilityItem(facility.id, { description: e.target.value })
+                                }
+                                placeholder="Enter confirmed details for this facility (required before publishing publicly)..."
+                                rows={3}
+                              />
+
+                              <ImageManager
+                                label="Facility Photo (Optional)"
+                                emptyPlaceholderLabel="Upload Real Facility Photo (Optional)"
+                                helperText="Upload an actual photo of this facility. Leave empty to display it cleanly in the specification grid."
+                                value={createManagedMedia(
+                                  facility.imagePath ?? null,
+                                  facility.imageTransform,
+                                )}
+                                onChange={(media) =>
+                                  updateFacilityItem(facility.id, {
+                                    imagePath: media.src ?? undefined,
+                                    imageTransform: media.transform,
+                                  })
+                                }
+                                aspectRatio="16/9"
+                                storageFolder={`facilities/${facility.id}`}
+                              />
+
+                              <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-[#07152C] dark:text-[#E2E8F0] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={facility.published}
+                                  onChange={(e) => {
+                                    if (e.target.checked && !isReadyToPublish) {
+                                      showToast(
+                                        'Description Required',
+                                        'Enter a confirmed title and description before publishing.',
+                                        'warning',
+                                      );
+                                      return;
+                                    }
+                                    updateFacilityItem(facility.id, {
+                                      published: e.target.checked,
+                                    });
+                                  }}
+                                  className="h-4 w-4 accent-[#D5A52B]"
+                                />
+                                <span>Publish on public /facilities page</span>
+                              </label>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

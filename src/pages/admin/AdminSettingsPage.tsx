@@ -325,7 +325,7 @@ export function AdminSettingsPage() {
                   helperText="Featured portrait of Founder / Owner Sami Khan on the public About page. Leave empty when no photo is uploaded."
                   value={ownerMedia}
                   onChange={setOwnerMedia}
-                  aspectRatio="4/5"
+                  aspectRatio="4/3"
                   defaultTransform={{ fit: 'cover', posX: 50, posY: 25, scale: 1 }}
                   storageFolder="owner"
                 />

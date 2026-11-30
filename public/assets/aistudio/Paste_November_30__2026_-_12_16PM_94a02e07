@@ -1,0 +1,1033 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SK Tape Ball Academy — Website Design Reference Board</title>
+  <script src="https://cdn.tailwindcss.com"></script
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            navy: {
+              950: '#07101D',
+              900: '#0B192C',
+              800: '#0F233F',
+              700: '#163156',
+            },
+            gold: {
+              400: '#DFBE74',
+              500: '#C5A059',
+              600: '#B08B43',
+            },
+            canvas: '#ECEFF4',
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Custom architectural grid pattern for Navy Hero sections */
+    .hero-arch-grid {
+      background-image: 
+        linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      background-size: 64px 64px;
+    }
+
+    /* Subtle studio dot-matrix background for the presentation board */
+    .studio-backdrop {
+      background-color: #ECEFF4;
+      background-image: radial-gradient(#CBD5E1 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    /* Crisp 1440px virtual artboard scaling container */
+    .artboard-frame {
+      width: 1440px;
+      transform-origin: top left;
+      background-color: #FFFFFF;
+      box-shadow:
+        0 24px 48px -12px rgba(11, 25, 44, 0.14),
+        0 4px 12px -2px rgba(11, 25, 44, 0.06),
+        0 0 0 1px rgba(11, 25, 44, 0.08);
+    }
+
+    /* Neutral placeholder frame styling */
+    .neutral-media-box {
+      background-color: #F4F6F9;
+      border: 1px solid #E2E8F0;
+      position: relative;
+      transition: border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .neutral-media-box:hover {
+      border-color: #C5A059;
+      background-color: #F8FAFC;
+    }
+
+    /* Subtle blueprint corner ticks on media placeholders */
+    .corner-ticks::before,
+    .corner-ticks::after {
+      content: '';
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      border-color: #C5A059;
+      opacity: 0.55;
+      pointer-events: none;
+    }
+    .corner-ticks::before {
+      top: 8px;
+      left: 8px;
+      border-top: 1.5px solid #C5A059;
+      border-left: 1.5px solid #C5A059;
+    }
+    .corner-ticks::after {
+      bottom: 8px;
+      right: 8px;
+      border-bottom: 1.5px solid #C5A059;
+      border-right: 1.5px solid #C5A059;
+    }
+
+    /* Smooth custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #E2E8F0;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #94A3B8;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #64748B;
+    }
+  </style>
+</head>
+<body class="studio-backdrop text-slate-900 font-sans antialiased selection:bg-gold-500/20 selection:text-navy-900 min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- STUDIO REFERENCE BOARD TOP CONTROL BAR                                -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs">
+    <div class="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-4">
+      
+      <!-- Left: Board Title & System Spec -->
+      <div class="flex items-center gap-3.5">
+        <div class="w-8 h-8 rounded-md bg-navy-900 flex items-center justify-center border border-gold-500/40 shrink-0">
+          <div class="w-3.5 h-3.5 border border-gold-500 rotate-45"></div>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono uppercase tracking-widest text-gold-600 font-medium">UI/UX Reference Board</span>
+            <span class="text-slate-300">/</span>
+            <span class="text-xs font-mono text-slate-500">1440px Desktop Grid</span>
+          </div>
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-navy-900">
+            SK TAPE BALL ACADEMY — Secondary Page System
+          </h1>
+        </div>
+      </div>
+
+      <!-- Center: Design System Color Swatch Tokens -->
+      <div class="hidden xl:flex items-center gap-5 px-4 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
+        <span class="text-[11px] font-mono uppercase tracking-wider text-slate-400">System Tokens</span>
+        <div class="h-3.5 w-px bg-slate-200"></div>
+        <div class="flex items-center gap-2">
+          <span class="w-3.5 h-3.5 rounded-xs bg-navy-900 ring-1 ring-black/10"></span>
+          <span class="text-xs font-mono text-slate-700">#0B192C</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3.5 h-3.5 rounded-xs bg-navy-800 ring-1 ring-black/10"></span>
+          <span class="text-xs font-mono text-slate-700">#0F233F</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3.5 h-3.5 rounded-xs bg-white ring-1 ring-slate-300"></span>
+          <span class="text-xs font-mono text-slate-700">#FFFFFF</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3.5 h-3.5 rounded-xs bg-gold-500 ring-1 ring-black/10"></span>
+          <span class="text-xs font-mono text-slate-700">#C5A059</span>
+        </div>
+      </div>
+
+      <!-- Right: View Mode Switcher (3-Up Board vs Individual 100% Focus) -->
+      <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200/90" role="tablist" aria-label="Artboard View Mode">
+        <button
+          id="btn-mode-all"
+          onclick="setViewMode('all')"
+          class="mode-btn px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 bg-navy-900 text-white shadow-xs"
+        >
+          <svg class="w-3.5 h-3.5 text-gold-400" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="1.5" y="2.5" width="3.5" height="11" rx="0.5"/>
+            <rect x="6.25" y="2.5" width="3.5" height="11" rx="0.5"/>
+            <rect x="11" y="2.5" width="3.5" height="11" rx="0.5"/>
+          </svg>
+          <span>3-Up Board</span>
+        </button>
+        <button
+          id="btn-mode-gallery"
+          onclick="setViewMode('gallery')"
+          class="mode-btn px-3 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:text-navy-900 transition-all"
+        >
+          01 Gallery
+        </button>
+        <button
+          id="btn-mode-facilities"
+          onclick="setViewMode('facilities')"
+          class="mode-btn px-3 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:text-navy-900 transition-all"
+        >
+          02 Facilities
+        </button>
+        <button
+          id="btn-mode-contact"
+          onclick="setViewMode('contact')"
+          class="mode-btn px-3 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:text-navy-900 transition-all"
+        >
+          03 Contact
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN REFERENCE BOARD WORKSPACE                                        -->
+  <!-- ===================================================================== -->
+  <main id="board-workspace" class="flex-1 w-full max-w-[1840px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+    
+    <!-- Subtle Board Sub-bar -->
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-6 pb-3 border-b border-slate-300/70">
+      <div class="flex items-center gap-2 text-xs text-slate-500 font-mono">
+        <span class="inline-block w-2 h-2 rounded-full bg-gold-500"></span>
+        <span id="board-status-label">OVERVIEW MODE — ALL 3 DESKTOP ARTBOARDS (1440PX PROPORTIONAL SCALE)</span>
+      </div>
+      <div class="flex items-center gap-4 text-[11px] font-mono text-slate-500">
+        <span>SHARED HEADER &amp; HERO SYSTEM</span>
+        <span>•</span>
+        <span>NEUTRAL PLACEHOLDER WIREFRAME STANDARD</span>
+      </div>
+    </div>
+
+    <!-- Artboards Container -->
+    <div id="artboards-grid" class="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
+
+      <!-- ================================================================= -->
+      <!-- ARTBOARD 01: GALLERY — DESKTOP (1440PX)                           -->
+      <!-- ================================================================= -->
+      <section id="wrapper-gallery" class="artboard-wrapper flex flex-col">
+        <!-- Artboard Spec Label Header -->
+        <div class="flex items-center justify-between mb-2.5 px-0.5">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono font-semibold text-navy-900 tracking-wide">01 / GALLERY — DESKTOP (1440PX)</span>
+          </div>
+          <button
+            onclick="toggleFocus('gallery')"
+            class="focus-toggle-btn text-[11px] font-mono text-slate-500 hover:text-navy-900 underline underline-offset-4 transition-colors"
+            data-target="gallery"
+          >
+            Inspect 100% &rarr;
+          </button>
+        </div>
+
+        <!-- Scaled Artboard Outer Slot -->
+        <div class="artboard-slot relative w-full overflow-hidden rounded-lg">
+          <div id="artboard-gallery" class="artboard-frame rounded-lg overflow-hidden flex flex-col">
+            
+            <!-- Minimal Browser Window Chrome -->
+            <div class="h-9 bg-slate-100 border-b border-slate-200 px-4 flex items-center justify-between select-none">
+              <div class="flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+              </div>
+              <div class="px-16 py-0.5 rounded-sm bg-white border border-slate-200/80 text-[11px] font-mono text-slate-400">
+                sktapeballacademy / gallery
+              </div>
+              <div class="text-[10px] font-mono text-slate-400">1440 × 1540</div>
+            </div>
+
+            <!-- CONSISTENT BRAND HEADER (Identical across all 3 previews) -->
+            <div class="bg-navy-900 border-b border-white/10 px-20 h-24 flex items-center justify-between">
+              <!-- Minimal Geometric Wordmark Placeholder (No mascot/crest) -->
+              <div class="flex items-center gap-3.5">
+                <div class="w-8 h-8 border border-gold-500/80 flex items-center justify-center">
+                  <span class="text-xs font-semibold tracking-widest text-gold-400">SK</span>
+                </div>
+                <span class="text-white text-sm font-semibold tracking-[0.22em] uppercase">
+                  SK TAPE BALL ACADEMY
+                </span>
+              </div>
+
+              <!-- Standard Navigation Links (Gallery Active) -->
+              <nav class="flex items-center gap-10 text-xs font-medium tracking-[0.16em] uppercase">
+                <a href="javascript:void(0)" class="text-slate-300 hover:text-white py-2 transition-colors">Home</a>
+                <a href="javascript:void(0)" class="text-white py-2 border-b-2 border-gold-500">Gallery</a>
+                <a href="javascript:void(0)" onclick="setViewMode('facilities')" class="text-slate-300 hover:text-white py-2 transition-colors">Facilities</a>
+                <a href="javascript:void(0)" onclick="setViewMode('contact')" class="text-slate-300 hover:text-white py-2 transition-colors">Contact</a>
+              </nav>
+
+              <!-- Clean Outline/Gold-Accented CTA Button Placeholder -->
+              <div class="px-6 py-2.5 border border-gold-500/80 text-gold-400 text-xs font-medium tracking-[0.18em] uppercase rounded-xs">
+                ACTION CTA
+              </div>
+            </div>
+
+            <!-- CONSISTENT HERO SECTION (Identical structural proportions) -->
+            <div class="bg-navy-800 hero-arch-grid relative px-20 py-20 border-b border-navy-950 overflow-hidden">
+              <!-- Subtle architectural accent line -->
+              <div class="absolute top-0 left-20 w-px h-full bg-white/[0.04]"></div>
+              <div class="absolute top-0 right-20 w-px h-full bg-white/[0.04]"></div>
+
+              <div class="max-w-3xl relative z-10">
+                <!-- Category Eyebrow Label -->
+                <div class="flex items-center gap-3 mb-4">
+                  <span class="w-8 h-px bg-gold-500"></span>
+                  <span class="text-xs font-mono uppercase tracking-[0.25em] text-gold-400">SECTION 01 / ARCHIVE</span>
+                </div>
+
+                <!-- Page Title -->
+                <h2 class="text-5xl font-semibold tracking-[0.14em] text-white uppercase mb-7">
+                  GALLERY
+                </h2>
+
+                <!-- Abstract Skeleton / Greeking Bars for Subheading Copy -->
+                <div class="space-y-3 max-w-xl">
+                  <div class="h-2.5 w-full bg-white/15 rounded-xs"></div>
+                  <div class="h-2.5 w-4/5 bg-white/10 rounded-xs"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- GALLERY MAIN CONTENT AREA -->
+            <div class="bg-white px-20 py-16 flex-1">
+              
+              <!-- Filter Bar with Neutral Pill Tabs -->
+              <div class="flex items-center justify-between pb-10 mb-10 border-b border-slate-200/80">
+                <div class="flex items-center gap-3">
+                  <span class="px-5 py-2 rounded-full bg-navy-900 text-white text-xs font-medium tracking-[0.14em] uppercase border border-navy-900">
+                    All
+                  </span>
+                  <span class="px-5 py-2 rounded-full bg-slate-50 text-slate-600 text-xs font-medium tracking-[0.14em] uppercase border border-slate-200">
+                    Category 01
+                  </span>
+                  <span class="px-5 py-2 rounded-full bg-slate-50 text-slate-600 text-xs font-medium tracking-[0.14em] uppercase border border-slate-200">
+                    Category 02
+                  </span>
+                  <span class="px-5 py-2 rounded-full bg-slate-50 text-slate-600 text-xs font-medium tracking-[0.14em] uppercase border border-slate-200">
+                    Category 03
+                  </span>
+                </div>
+                <div class="flex items-center gap-2 text-xs font-mono text-slate-400">
+                  <span>GRID LAYOUT</span>
+                  <span class="text-gold-500">/</span>
+                  <span>MODULAR MEDIA</span>
+                </div>
+              </div>
+
+              <!-- Balanced Asymmetric / Modular Media Grid -->
+              <div class="grid grid-cols-12 gap-8">
+                
+                <!-- Row 1 Left: Featured Wide 16:9 Frame (7 cols) -->
+                <div class="col-span-7 flex flex-col">
+                  <div class="neutral-media-box corner-ticks aspect-video rounded-xs flex flex-col items-center justify-center p-8">
+                    <svg class="w-10 h-10 text-slate-300 mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+                      <rect x="3" y="4" width="18" height="16" rx="1"/>
+                      <circle cx="8.5" cy="9.5" r="1.5"/>
+                      <path d="M21 16l-5-5-6 6-3-3-4 4"/>
+                    </svg>
+                    <span class="text-[11px] font-mono tracking-[0.2em] text-slate-400 uppercase">MEDIA PLACEHOLDER — 16:9</span>
+                  </div>
+                  <!-- Skeleton Caption Lines -->
+                  <div class="pt-4 space-y-2">
+                    <div class="h-2.5 w-48 bg-slate-200 rounded-xs"></div>
+                    <div class="h-2 w-72 bg-slate-100 rounded-xs"></div>
+                  </div>
+                </div>
+
+                <!-- Row 1 Right: Complementary 4:3 Frame (5 cols) -->
+                <div class="col-span-5 flex flex-col">
+                  <div class="neutral-media-box corner-ticks h-full min-h-[280px] rounded-xs flex flex-col items-center justify-center p-8">
+                    <svg class="w-9 h-9 text-slate-300 mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+                      <rect x="3" y="4" width="18" height="16" rx="1"/>
+                      <circle cx="8.5" cy="9.5" r="1.5"/>
+                      <path d="M21 16l-5-5-6 6-3-3-4 4"/>
+                    </svg>
+                    <span class="text-[11px] font-mono tracking-[0.2em] text-slate-400 uppercase">MEDIA PLACEHOLDER — 4:3</span>
+                  </div>
+                  <!-- Skeleton Caption Lines -->
+                  <div class="pt-4 space-y-2">
+                    <div class="h-2.5 w-40 bg-slate-200 rounded-xs"></div>
+                    <div class="h-2 w-56 bg-slate-100 rounded-xs"></div>
+                  </div>
+                </div>
+
+                <!-- Row 2: Three Uniform 1:1 / 4:3 Empty Media Frames (4 cols each) -->
+                <div class="col-span-4 flex flex-col pt-2">
+                  <div class="neutral-media-box corner-ticks aspect-[4/3] rounded-xs flex flex-col items-center justify-center p-6">
+                    <svg class="w-8 h-8 text-slate-300 mb-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+                      <rect x="3" y="4" width="18" height="16" rx="1"/>
+                      <path d="M3 16l5-5 4 4 4-4 5 5"/>
+                    </svg>
+                    <span class="text-[11px] font-mono tracking-[0.2em] text-slate-400 uppercase">FRAME 03 — 4:3</span>
+                  </div>
+                  <div class="pt-3.5 space-y-2">
+                    <div class="h-2.5 w-36 bg-slate-200 rounded-xs"></div>
+                    <div class="h-2 w-52 bg-slate-100 rounded-xs"></div>
+                  </div>
+                </div>
+
+                <div class="col-span-4 flex flex-col pt-2">
+                  <div class="neutral-media-box corner-ticks aspect-[4/3] rounded-xs flex flex-col items-center justify-center p-6">
+                    <svg class="w-8 h-8 text-slate-300 mb-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+                      <rect x="3" y="4" width="18" height="16" rx="1"/>
+                      <path d="M3 16l5-5 4 4 4-4 5 5"/>
+                    </svg>
+                    <span class="text-[11px] font-mono tracking-[0.2em] text-slate-400 uppercase">FRAME 04 — 4:3</span>
+                  </div>
+                  <div class="pt-3.5 space-y-2">
+                    <div class="h-2.5 w-40 bg-slate-200 rounded-xs"></div>
+                    <div class="h-2 w-48 bg-slate-100 rounded-xs"></div>
+                  </div>
+                </div>
+
+                <div class="col-span-4 flex flex-col pt-2">
+                  <div class="neutral-media-box corner-ticks aspect-[4/3] rounded-xs flex flex-col items-center justify-center p-6">
+                    <svg class="w-8 h-8 text-slate-300 mb-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+                      <rect x="3" y="4" width="18" height="16" rx="1"/>
+                      <path d="M3 16l5-5 4 4 4-4 5 5"/>
+                    </svg>
+                    <span class="text-[11px] font-mono tracking-[0.2em] text-slate-400 uppercase">FRAME 05 — 4:3</span>
+                  </div>
+                  <div class="pt-3.5 space-y-2">
+                    <div class="h-2.5 w-32 bg-slate-200 rounded-xs"></div>
+                    <div class="h-2 w-56 bg-slate-100 rounded-xs"></div>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+
+            <!-- CONSISTENT MINIMAL NAVY FOOTER BAR -->
+            <footer class="bg-navy-900 border-t border-white/10 px-20 py-10 flex items-center justify-between mt-auto">
+              <div class="flex items-center gap-3">
+                <div class="w-6 h-6 border border-gold-500/70 flex items-center justify-center">
+                  <span class="text-[10px] font-semibold text-gold-400">SK</span>
+                </div>
+                <span class="text-xs font-semibold tracking-[0.2em] text-white uppercase">SK TAPE BALL ACADEMY</span>
+              </div>
+              <div class="flex items-center gap-8">
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+              </div>
+              <div class="h-2 w-36 bg-white/10 rounded-xs"></div>
+            </footer>
+
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- ARTBOARD 02: FACILITIES — DESKTOP (1440PX)                        -->
+      <!-- ================================================================= -->
+      <section id="wrapper-facilities" class="artboard-wrapper flex flex-col">
+        <!-- Artboard Spec Label Header -->
+        <div class="flex items-center justify-between mb-2.5 px-0.5">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono font-semibold text-navy-900 tracking-wide">02 / FACILITIES — DESKTOP (1440PX)</span>
+          </div>
+          <button
+            onclick="toggleFocus('facilities')"
+            class="focus-toggle-btn text-[11px] font-mono text-slate-500 hover:text-navy-900 underline underline-offset-4 transition-colors"
+            data-target="facilities"
+          >
+            Inspect 100% &rarr;
+          </button>
+        </div>
+
+        <!-- Scaled Artboard Outer Slot -->
+        <div class="artboard-slot relative w-full overflow-hidden rounded-lg">
+          <div id="artboard-facilities" class="artboard-frame rounded-lg overflow-hidden flex flex-col">
+            
+            <!-- Minimal Browser Window Chrome -->
+            <div class="h-9 bg-slate-100 border-b border-slate-200 px-4 flex items-center justify-between select-none">
+              <div class="flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+              </div>
+              <div class="px-16 py-0.5 rounded-sm bg-white border border-slate-200/80 text-[11px] font-mono text-slate-400">
+                sktapeballacademy / facilities
+              </div>
+              <div class="text-[10px] font-mono text-slate-400">1440 × 1540</div>
+            </div>
+
+            <!-- CONSISTENT BRAND HEADER (Identical across all 3 previews) -->
+            <div class="bg-navy-900 border-b border-white/10 px-20 h-24 flex items-center justify-between">
+              <div class="flex items-center gap-3.5">
+                <div class="w-8 h-8 border border-gold-500/80 flex items-center justify-center">
+                  <span class="text-xs font-semibold tracking-widest text-gold-400">SK</span>
+                </div>
+                <span class="text-white text-sm font-semibold tracking-[0.22em] uppercase">
+                  SK TAPE BALL ACADEMY
+                </span>
+              </div>
+
+              <!-- Standard Navigation Links (Facilities Active) -->
+              <nav class="flex items-center gap-10 text-xs font-medium tracking-[0.16em] uppercase">
+                <a href="javascript:void(0)" class="text-slate-300 hover:text-white py-2 transition-colors">Home</a>
+                <a href="javascript:void(0)" onclick="setViewMode('gallery')" class="text-slate-300 hover:text-white py-2 transition-colors">Gallery</a>
+                <a href="javascript:void(0)" class="text-white py-2 border-b-2 border-gold-500">Facilities</a>
+                <a href="javascript:void(0)" onclick="setViewMode('contact')" class="text-slate-300 hover:text-white py-2 transition-colors">Contact</a>
+              </nav>
+
+              <div class="px-6 py-2.5 border border-gold-500/80 text-gold-400 text-xs font-medium tracking-[0.18em] uppercase rounded-xs">
+                ACTION CTA
+              </div>
+            </div>
+
+            <!-- CONSISTENT HERO SECTION (Identical structural proportions) -->
+            <div class="bg-navy-800 hero-arch-grid relative px-20 py-20 border-b border-navy-950 overflow-hidden">
+              <div class="absolute top-0 left-20 w-px h-full bg-white/[0.04]"></div>
+              <div class="absolute top-0 right-20 w-px h-full bg-white/[0.04]"></div>
+
+              <div class="max-w-3xl relative z-10">
+                <div class="flex items-center gap-3 mb-4">
+                  <span class="w-8 h-px bg-gold-500"></span>
+                  <span class="text-xs font-mono uppercase tracking-[0.25em] text-gold-400">SECTION 02 / INFRASTRUCTURE</span>
+                </div>
+
+                <h2 class="text-5xl font-semibold tracking-[0.14em] text-white uppercase mb-7">
+                  FACILITIES
+                </h2>
+
+                <!-- Abstract Skeleton / Greeking Bars -->
+                <div class="space-y-3 max-w-xl">
+                  <div class="h-2.5 w-full bg-white/15 rounded-xs"></div>
+                  <div class="h-2.5 w-4/5 bg-white/10 rounded-xs"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- FACILITIES MAIN CONTENT AREA -->
+            <div class="bg-white px-20 py-14 flex-1 flex flex-col justify-between gap-12">
+              
+              <!-- Alternating 2-Column Architectural Feature Blocks (3 Rows) -->
+              <div class="space-y-10">
+                
+                <!-- Feature Row 01: Media Left, Skeleton Copy Right -->
+                <div class="grid grid-cols-12 gap-12 items-center">
+                  <div class="col-span-6">
+                    <div class="neutral-media-box corner-ticks h-48 rounded-xs flex flex-col items-center justify-center">
+                      <svg class="w-8 h-8 text-slate-300 mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+                        <rect x="3" y="4" width="18" height="16" rx="1"/>
+                        <line x1="3" y1="10" x2="21" y2="10"/>
+                        <line x1="9" y1="10" x2="9" y2="20"/>
+                      </svg>
+                      <span class="text-[11px] font-mono tracking-[0.2em] text-slate-400 uppercase">FACILITY ZONE 01 — 16:9</span>
+                    </div>
+                  </div>
+                  <div class="col-span-6 space-y-4">
+                    <span class="text-[11px] font-mono tracking-[0.22em] text-gold-600 uppercase">01 / ZONE PLACEHOLDER</span>
+                    <div class="h-5 w-64 bg-navy-900/15 rounded-xs"></div>
+                    <div class="w-12 h-0.5 bg-gold-500"></div>
+                    <div class="space-y-2.5 pt-1">
+                      <div class="h-2.5 w-full bg-slate-200 rounded-xs"></div>
+                      <div class="h-2.5 w-11/12 bg-slate-200/80 rounded-xs"></div>
+                      <div class="h-2.5 w-3/4 bg-slate-100 rounded-xs"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Feature Row 02: Skeleton Copy Left, Media Right -->
+                <div class="grid grid-cols-12 gap-12 items-center">
+                  <div class="col-span-6 space-y-4">
+                    <span class="text-[11px] font-mono tracking-[0.22em] text-gold-600 uppercase">02 / ZONE PLACEHOLDER</span>
+                    <div class="h-5 w-60 bg-navy-900/15 rounded-xs"></div>
+                    <div class="w-12 h-0.5 bg-gold-500"></div>
+                    <div class="space-y-2.5 pt-1">
+                      <div class="h-2.5 w-full bg-slate-200 rounded-xs"></div>
+                      <div class="h-2.5 w-10/12 bg-slate-200/80 rounded-xs"></div>
+                      <div class="h-2.5 w-4/5 bg-slate-100 rounded-xs"></div>
+                    </div>
+                  </div>
+                  <div class="col-span-6">
+                    <div class="neutral-media-box corner-ticks h-48 rounded-xs flex flex-col items-center justify-center">
+                      <svg class="w-8 h-8 text-slate-300 mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+                        <rect x="3" y="4" width="18" height="16" rx="1"/>
+                        <line x1="3" y1="10" x2="21" y2="10"/>
+                        <line x1="15" y1="10" x2="15" y2="20"/>
+                      </svg>
+                      <span class="text-[11px] font-mono tracking-[0.2em] text-slate-400 uppercase">FACILITY ZONE 02 — 16:9</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Feature Row 03: Media Left, Skeleton Copy Right -->
+                <div class="grid grid-cols-12 gap-12 items-center">
+                  <div class="col-span-6">
+                    <div class="neutral-media-box corner-ticks h-48 rounded-xs flex flex-col items-center justify-center">
+                      <svg class="w-8 h-8 text-slate-300 mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25">
+                        <rect x="3" y="4" width="18" height="16" rx="1"/>
+                        <circle cx="12" cy="12" r="3"/>
+                      </svg>
+                      <span class="text-[11px] font-mono tracking-[0.2em] text-slate-400 uppercase">FACILITY ZONE 03 — 16:9</span>
+                    </div>
+                  </div>
+                  <div class="col-span-6 space-y-4">
+                    <span class="text-[11px] font-mono tracking-[0.22em] text-gold-600 uppercase">03 / ZONE PLACEHOLDER</span>
+                    <div class="h-5 w-72 bg-navy-900/15 rounded-xs"></div>
+                    <div class="w-12 h-0.5 bg-gold-500"></div>
+                    <div class="space-y-2.5 pt-1">
+                      <div class="h-2.5 w-full bg-slate-200 rounded-xs"></div>
+                      <div class="h-2.5 w-11/12 bg-slate-200/80 rounded-xs"></div>
+                      <div class="h-2.5 w-2/3 bg-slate-100 rounded-xs"></div>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+
+              <!-- Bottom 3-Column Specification / Amenity Grid -->
+              <div class="pt-6 border-t border-slate-200/80">
+                <div class="grid grid-cols-3 gap-6">
+                  
+                  <!-- Spec Card 01 -->
+                  <div class="p-6 border border-slate-200 bg-slate-50/60 rounded-xs flex flex-col gap-3.5">
+                    <div class="flex items-center justify-between">
+                      <div class="w-8 h-8 border border-navy-900/20 bg-white flex items-center justify-center">
+                        <div class="w-3 h-3 border border-gold-500"></div>
+                      </div>
+                      <span class="text-[10px] font-mono text-slate-400">SPEC 01</span>
+                    </div>
+                    <div class="h-3.5 w-36 bg-navy-900/15 rounded-xs"></div>
+                    <div class="space-y-2">
+                      <div class="h-2 w-full bg-slate-200 rounded-xs"></div>
+                      <div class="h-2 w-4/5 bg-slate-200/70 rounded-xs"></div>
+                    </div>
+                  </div>
+
+                  <!-- Spec Card 02 -->
+                  <div class="p-6 border border-slate-200 bg-slate-50/60 rounded-xs flex flex-col gap-3.5">
+                    <div class="flex items-center justify-between">
+                      <div class="w-8 h-8 border border-navy-900/20 bg-white flex items-center justify-center">
+                        <div class="w-3 h-3 rounded-full border border-gold-500"></div>
+                      </div>
+                      <span class="text-[10px] font-mono text-slate-400">SPEC 02</span>
+                    </div>
+                    <div class="h-3.5 w-40 bg-navy-900/15 rounded-xs"></div>
+                    <div class="space-y-2">
+                      <div class="h-2 w-full bg-slate-200 rounded-xs"></div>
+                      <div class="h-2 w-3/4 bg-slate-200/70 rounded-xs"></div>
+                    </div>
+                  </div>
+
+                  <!-- Spec Card 03 -->
+                  <div class="p-6 border border-slate-200 bg-slate-50/60 rounded-xs flex flex-col gap-3.5">
+                    <div class="flex items-center justify-between">
+                      <div class="w-8 h-8 border border-navy-900/20 bg-white flex items-center justify-center">
+                        <div class="w-3 h-3 border border-gold-500 rotate-45"></div>
+                      </div>
+                      <span class="text-[10px] font-mono text-slate-400">SPEC 03</span>
+                    </div>
+                    <div class="h-3.5 w-32 bg-navy-900/15 rounded-xs"></div>
+                    <div class="space-y-2">
+                      <div class="h-2 w-full bg-slate-200 rounded-xs"></div>
+                      <div class="h-2 w-5/6 bg-slate-200/70 rounded-xs"></div>
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+
+            </div>
+
+            <!-- CONSISTENT MINIMAL NAVY FOOTER BAR -->
+            <footer class="bg-navy-900 border-t border-white/10 px-20 py-10 flex items-center justify-between mt-auto">
+              <div class="flex items-center gap-3">
+                <div class="w-6 h-6 border border-gold-500/70 flex items-center justify-center">
+                  <span class="text-[10px] font-semibold text-gold-400">SK</span>
+                </div>
+                <span class="text-xs font-semibold tracking-[0.2em] text-white uppercase">SK TAPE BALL ACADEMY</span>
+              </div>
+              <div class="flex items-center gap-8">
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+              </div>
+              <div class="h-2 w-36 bg-white/10 rounded-xs"></div>
+            </footer>
+
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- ARTBOARD 03: CONTACT — DESKTOP (1440PX)                           -->
+      <!-- ================================================================= -->
+      <section id="wrapper-contact" class="artboard-wrapper flex flex-col">
+        <!-- Artboard Spec Label Header -->
+        <div class="flex items-center justify-between mb-2.5 px-0.5">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono font-semibold text-navy-900 tracking-wide">03 / CONTACT — DESKTOP (1440PX)</span>
+          </div>
+          <button
+            onclick="toggleFocus('contact')"
+            class="focus-toggle-btn text-[11px] font-mono text-slate-500 hover:text-navy-900 underline underline-offset-4 transition-colors"
+            data-target="contact"
+          >
+            Inspect 100% &rarr;
+          </button>
+        </div>
+
+        <!-- Scaled Artboard Outer Slot -->
+        <div class="artboard-slot relative w-full overflow-hidden rounded-lg">
+          <div id="artboard-contact" class="artboard-frame rounded-lg overflow-hidden flex flex-col">
+            
+            <!-- Minimal Browser Window Chrome -->
+            <div class="h-9 bg-slate-100 border-b border-slate-200 px-4 flex items-center justify-between select-none">
+              <div class="flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+              </div>
+              <div class="px-16 py-0.5 rounded-sm bg-white border border-slate-200/80 text-[11px] font-mono text-slate-400">
+                sktapeballacademy / contact
+              </div>
+              <div class="text-[10px] font-mono text-slate-400">1440 × 1540</div>
+            </div>
+
+            <!-- CONSISTENT BRAND HEADER (Identical across all 3 previews) -->
+            <div class="bg-navy-900 border-b border-white/10 px-20 h-24 flex items-center justify-between">
+              <div class="flex items-center gap-3.5">
+                <div class="w-8 h-8 border border-gold-500/80 flex items-center justify-center">
+                  <span class="text-xs font-semibold tracking-widest text-gold-400">SK</span>
+                </div>
+                <span class="text-white text-sm font-semibold tracking-[0.22em] uppercase">
+                  SK TAPE BALL ACADEMY
+                </span>
+              </div>
+
+              <!-- Standard Navigation Links (Contact Active) -->
+              <nav class="flex items-center gap-10 text-xs font-medium tracking-[0.16em] uppercase">
+                <a href="javascript:void(0)" class="text-slate-300 hover:text-white py-2 transition-colors">Home</a>
+                <a href="javascript:void(0)" onclick="setViewMode('gallery')" class="text-slate-300 hover:text-white py-2 transition-colors">Gallery</a>
+                <a href="javascript:void(0)" onclick="setViewMode('facilities')" class="text-slate-300 hover:text-white py-2 transition-colors">Facilities</a>
+                <a href="javascript:void(0)" class="text-white py-2 border-b-2 border-gold-500">Contact</a>
+              </nav>
+
+              <div class="px-6 py-2.5 border border-gold-500/80 text-gold-400 text-xs font-medium tracking-[0.18em] uppercase rounded-xs">
+                ACTION CTA
+              </div>
+            </div>
+
+            <!-- CONSISTENT HERO SECTION (Identical structural proportions) -->
+            <div class="bg-navy-800 hero-arch-grid relative px-20 py-20 border-b border-navy-950 overflow-hidden">
+              <div class="absolute top-0 left-20 w-px h-full bg-white/[0.04]"></div>
+              <div class="absolute top-0 right-20 w-px h-full bg-white/[0.04]"></div>
+
+              <div class="max-w-3xl relative z-10">
+                <div class="flex items-center gap-3 mb-4">
+                  <span class="w-8 h-px bg-gold-500"></span>
+                  <span class="text-xs font-mono uppercase tracking-[0.25em] text-gold-400">SECTION 03 / INQUIRIES</span>
+                </div>
+
+                <h2 class="text-5xl font-semibold tracking-[0.14em] text-white uppercase mb-7">
+                  CONTACT
+                </h2>
+
+                <!-- Abstract Skeleton / Greeking Bars -->
+                <div class="space-y-3 max-w-xl">
+                  <div class="h-2.5 w-full bg-white/15 rounded-xs"></div>
+                  <div class="h-2.5 w-4/5 bg-white/10 rounded-xs"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- CONTACT MAIN CONTENT AREA (Clean 2-Column Split Layout) -->
+            <div class="bg-white px-20 py-16 flex-1">
+              <div class="grid grid-cols-12 gap-14 items-start">
+                
+                <!-- Left Column (7 cols): Structured Inquiry Form Wireframe -->
+                <div class="col-span-7 border border-slate-200 bg-slate-50/40 p-10 rounded-xs">
+                  <div class="flex items-center justify-between pb-6 mb-8 border-b border-slate-200">
+                    <div class="space-y-2">
+                      <span class="text-[11px] font-mono tracking-[0.2em] text-gold-600 uppercase">INQUIRY FORM</span>
+                      <div class="h-4 w-48 bg-navy-900/15 rounded-xs"></div>
+                    </div>
+                    <span class="text-[11px] font-mono text-slate-400">WIREFRAME SPEC</span>
+                  </div>
+
+                  <div class="space-y-6">
+                    <!-- Field 1: Name -->
+                    <div>
+                      <label class="block text-xs font-medium tracking-[0.14em] uppercase text-navy-900 mb-2.5">
+                        Name
+                      </label>
+                      <div class="h-12 w-full bg-white border border-slate-300 rounded-xs px-4 flex items-center">
+                        <div class="h-2 w-32 bg-slate-200 rounded-xs"></div>
+                      </div>
+                    </div>
+
+                    <!-- Field 2: Email -->
+                    <div>
+                      <label class="block text-xs font-medium tracking-[0.14em] uppercase text-navy-900 mb-2.5">
+                        Email
+                      </label>
+                      <div class="h-12 w-full bg-white border border-slate-300 rounded-xs px-4 flex items-center">
+                        <div class="h-2 w-40 bg-slate-200 rounded-xs"></div>
+                      </div>
+                    </div>
+
+                    <!-- Field 3: Subject -->
+                    <div>
+                      <label class="block text-xs font-medium tracking-[0.14em] uppercase text-navy-900 mb-2.5">
+                        Subject
+                      </label>
+                      <div class="h-12 w-full bg-white border border-slate-300 rounded-xs px-4 flex items-center justify-between">
+                        <div class="h-2 w-44 bg-slate-200 rounded-xs"></div>
+                        <svg class="w-4 h-4 text-slate-400" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+                          <path d="M5 7.5L10 12.5L15 7.5"/>
+                        </svg>
+                      </div>
+                    </div>
+
+                    <!-- Field 4: Message -->
+                    <div>
+                      <label class="block text-xs font-medium tracking-[0.14em] uppercase text-navy-900 mb-2.5">
+                        Message
+                      </label>
+                      <div class="h-36 w-full bg-white border border-slate-300 rounded-xs p-4 space-y-3">
+                        <div class="h-2 w-3/4 bg-slate-200 rounded-xs"></div>
+                        <div class="h-2 w-1/2 bg-slate-100 rounded-xs"></div>
+                      </div>
+                    </div>
+
+                    <!-- Restrained Gold-Accented Submit Button -->
+                    <div class="pt-2">
+                      <div class="inline-flex items-center justify-center px-10 py-4 bg-navy-900 border border-gold-500/80 text-white text-xs font-medium tracking-[0.2em] uppercase rounded-xs gap-3">
+                        <span>SUBMIT INQUIRY</span>
+                        <span class="w-4 h-px bg-gold-400"></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Right Column (5 cols): Neutral Empty Map Placeholder + 3 Structured Info Blocks -->
+                <div class="col-span-5 flex flex-col gap-8">
+                  
+                  <!-- Neutral Empty Map / Location Frame Placeholder with Minimalist Pin Reticle -->
+                  <div class="neutral-media-box corner-ticks h-72 rounded-xs flex flex-col items-center justify-center relative overflow-hidden">
+                    <!-- Subtle coordinate grid crosshairs -->
+                    <div class="absolute inset-x-0 top-1/2 h-px bg-slate-200/70"></div>
+                    <div class="absolute inset-y-0 left-1/2 w-px bg-slate-200/70"></div>
+                    
+                    <!-- Minimalist Pin Reticle -->
+                    <div class="relative z-10 w-14 h-14 rounded-full border border-gold-500/70 bg-white/90 flex items-center justify-center shadow-xs mb-3">
+                      <div class="w-3 h-3 rounded-full bg-navy-900 ring-4 ring-gold-500/20"></div>
+                    </div>
+                    <span class="relative z-10 text-[11px] font-mono tracking-[0.2em] text-slate-500 uppercase bg-white/90 px-3 py-1 border border-slate-200">
+                      LOCATION MAP FRAME
+                    </span>
+                  </div>
+
+                  <!-- 3 Structured Info Blocks (Minimal Icons + Abstract Skeleton Lines, No Fake Details) -->
+                  <div class="space-y-4">
+                    
+                    <!-- Info Block 01 -->
+                    <div class="p-5 border border-slate-200 bg-white rounded-xs flex items-start gap-4">
+                      <div class="w-10 h-10 shrink-0 bg-navy-900 flex items-center justify-center rounded-xs">
+                        <svg class="w-4 h-4 text-gold-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                          <path d="M12 21s-7-6.2-7-11.5a7 7 0 1114 0C19 14.8 12 21 12 21z"/>
+                          <circle cx="12" cy="9.5" r="2.2"/>
+                        </svg>
+                      </div>
+                      <div class="flex-1 space-y-2.5 pt-0.5">
+                        <div class="text-[10px] font-mono uppercase tracking-[0.18em] text-slate-400">CHANNEL 01 / LOCATION</div>
+                        <div class="h-2.5 w-44 bg-navy-900/15 rounded-xs"></div>
+                        <div class="h-2 w-32 bg-slate-200 rounded-xs"></div>
+                      </div>
+                    </div>
+
+                    <!-- Info Block 02 -->
+                    <div class="p-5 border border-slate-200 bg-white rounded-xs flex items-start gap-4">
+                      <div class="w-10 h-10 shrink-0 bg-navy-900 flex items-center justify-center rounded-xs">
+                        <svg class="w-4 h-4 text-gold-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                          <rect x="3" y="5" width="18" height="14" rx="1.5"/>
+                          <path d="M3 7l9 6 9-6"/>
+                        </svg>
+                      </div>
+                      <div class="flex-1 space-y-2.5 pt-0.5">
+                        <div class="text-[10px] font-mono uppercase tracking-[0.18em] text-slate-400">CHANNEL 02 / CORRESPONDENCE</div>
+                        <div class="h-2.5 w-48 bg-navy-900/15 rounded-xs"></div>
+                        <div class="h-2 w-28 bg-slate-200 rounded-xs"></div>
+                      </div>
+                    </div>
+
+                    <!-- Info Block 03 -->
+                    <div class="p-5 border border-slate-200 bg-white rounded-xs flex items-start gap-4">
+                      <div class="w-10 h-10 shrink-0 bg-navy-900 flex items-center justify-center rounded-xs">
+                        <svg class="w-4 h-4 text-gold-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                          <circle cx="12" cy="12" r="9"/>
+                          <path d="M12 7v5l3 2"/>
+                        </svg>
+                      </div>
+                      <div class="flex-1 space-y-2.5 pt-0.5">
+                        <div class="text-[10px] font-mono uppercase tracking-[0.18em] text-slate-400">CHANNEL 03 / SCHEDULE</div>
+                        <div class="h-2.5 w-40 bg-navy-900/15 rounded-xs"></div>
+                        <div class="h-2 w-36 bg-slate-200 rounded-xs"></div>
+                      </div>
+                    </div>
+
+                  </div>
+
+                </div>
+
+              </div>
+            </div>
+
+            <!-- CONSISTENT MINIMAL NAVY FOOTER BAR -->
+            <footer class="bg-navy-900 border-t border-white/10 px-20 py-10 flex items-center justify-between mt-auto">
+              <div class="flex items-center gap-3">
+                <div class="w-6 h-6 border border-gold-500/70 flex items-center justify-center">
+                  <span class="text-[10px] font-semibold text-gold-400">SK</span>
+                </div>
+                <span class="text-xs font-semibold tracking-[0.2em] text-white uppercase">SK TAPE BALL ACADEMY</span>
+              </div>
+              <div class="flex items-center gap-8">
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+                <div class="h-2 w-14 bg-white/15 rounded-xs"></div>
+              </div>
+              <div class="h-2 w-36 bg-white/10 rounded-xs"></div>
+            </footer>
+
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- RESPONSIVE ARTBOARD SCALING & VIEW MODE CONTROLLER                    -->
+  <!-- ===================================================================== -->
+  <script>
+    let currentMode = 'all'; // 'all' | 'gallery' | 'facilities' | 'contact'
+    const pages = ['gallery', 'facilities', 'contact'];
+
+    /**
+     * Switches between the 3-Up Reference Board overview and individual 100%-proportioned focus modes.
+     */
+    function setViewMode(mode) {
+      currentMode = mode;
+      const grid = document.getElementById('artboards-grid');
+      const statusLabel = document.getElementById('board-status-label');
+
+      // Update top mode buttons
+      document.querySelectorAll('.mode-btn').forEach((btn) => {
+        btn.classList.remove('bg-navy-900', 'text-white', 'shadow-xs');
+        btn.classList.add('text-slate-600');
+      });
+
+      const activeBtn = document.getElementById(`btn-mode-${mode}`);
+      if (activeBtn) {
+        activeBtn.classList.add('bg-navy-900', 'text-white', 'shadow-xs');
+        activeBtn.classList.remove('text-slate-600');
+      }
+
+      if (mode === 'all') {
+        grid.className = 'grid grid-cols-1 lg:grid-cols-3 gap-8 items-start';
+        statusLabel.textContent = 'OVERVIEW MODE — ALL 3 DESKTOP ARTBOARDS (1440PX PROPORTIONAL SCALE)';
+        pages.forEach((p) => {
+          const wrapper = document.getElementById(`wrapper-${p}`);
+          wrapper.classList.remove('hidden', 'max-w-[1440px]', 'mx-auto', 'w-full');
+          const btn = wrapper.querySelector('.focus-toggle-btn');
+          if (btn) btn.innerHTML = 'Inspect 100% &rarr;';
+        });
+      } else {
+        grid.className = 'grid grid-cols-1 gap-8 items-start';
+        const labelMap = {
+          gallery: 'FOCUS MODE — 01 / GALLERY DESKTOP ARTBOARD (1440PX)',
+          facilities: 'FOCUS MODE — 02 / FACILITIES DESKTOP ARTBOARD (1440PX)',
+          contact: 'FOCUS MODE — 03 / CONTACT DESKTOP ARTBOARD (1440PX)',
+        };
+        statusLabel.textContent = labelMap[mode] || '';
+
+        pages.forEach((p) => {
+          const wrapper = document.getElementById(`wrapper-${p}`);
+          if (p === mode) {
+            wrapper.classList.remove('hidden');
+            wrapper.classList.add('max-w-[1440px]', 'mx-auto', 'w-full');
+            const btn = wrapper.querySelector('.focus-toggle-btn');
+            if (btn) btn.innerHTML = '&larr; Return to 3-Up Board';
+          } else {
+            wrapper.classList.add('hidden');
+            wrapper.classList.remove('max-w-[1440px]', 'mx-auto', 'w-full');
+          }
+        });
+      }
+
+      // Recalculate proportional scale after DOM visibility changes
+      requestAnimationFrame(scaleArtboards);
+    }
+
+    /**
+     * Toggles focus mode for an individual artboard from its header link.
+     */
+    function toggleFocus(page) {
+      if (currentMode === page) {
+        setViewMode('all');
+      } else {
+        setViewMode(page);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+
+    /**
+     * Dynamically scales each 1440px artboard frame to fit cleanly inside its responsive slot
+     * without horizontal overflow or distortion.
+     */
+    function scaleArtboards() {
+      const targetWidth = 1440;
+      pages.forEach((p) => {
+        const wrapper = document.getElementById(`wrapper-${p}`);
+        if (!wrapper || wrapper.classList.contains('hidden')) return;
+
+        const slot = wrapper.querySelector('.artboard-slot');
+        const frame = document.getElementById(`artboard-${p}`);
+        if (!slot || !frame) return;
+
+        const availableWidth = slot.clientWidth;
+        const scale = Math.min(1, availableWidth / targetWidth);
+
+        frame.style.transform = `scale(${scale})`;
+        // Adjust slot height to match the scaled height of the 1440px artboard
+        const naturalHeight = frame.offsetHeight;
+        slot.style.height = `${Math.ceil(naturalHeight * scale)}px`;
+      });
+    }
+
+    window.addEventListener('resize', scaleArtboards);
+    window.addEventListener('load', () => {
+      scaleArtboards();
+      // Second pass after web fonts settle
+      setTimeout(scaleArtboards, 150);
+    });
+  </script>
+</body>
+</html>

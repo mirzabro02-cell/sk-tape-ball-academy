@@ -176,6 +176,16 @@ export interface AdminMediaItem {
   uploadedLabel: string;
 }
 
+export interface AdminFacilityItem {
+  id: string;
+  title: string;
+  category: 'Ground & Nets' | 'Training Equipment' | 'Fitness & Conditioning' | 'Player Amenities';
+  description: string;
+  imagePath?: string;
+  imageTransform?: ImageTransformConfig;
+  published: boolean;
+}
+
 export interface AdminTestimonial {
   id: string;
   authorName: string;
