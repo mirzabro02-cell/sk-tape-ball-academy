@@ -263,6 +263,8 @@ export async function insertSupabaseAdmission(
           application: mapAdmissionRow(
             {
               ...row,
+              applicant_name: input.studentName,
+              requested_program: input.requestedProgram,
               age: input.age,
               is_minor: input.isMinor,
               guardian_name: input.guardianName,
@@ -369,7 +371,7 @@ export async function lookupSupabaseApplicationStatus(
     return {
       ok: false,
       error:
-        'Please enter both your persisted Application Reference ID and the 7+ digit phone/WhatsApp number submitted on your form.',
+        'Please enter both your persisted Application Reference ID and the phone/WhatsApp number submitted on your form.',
     };
   }
 
@@ -380,7 +382,28 @@ export async function lookupSupabaseApplicationStatus(
 
   if (!rpcRes.error && Array.isArray(rpcRes.data)) {
     const first = rpcRes.data[0] as Record<string, unknown> | undefined;
-    return { ok: true, data: first ? mapAdmissionRow(first, 0) : null };
+    if (!first) return { ok: true, data: null };
+    return {
+      ok: true,
+      data: {
+        id: '',
+        referencePlaceholder:
+          typeof first.reference_code === 'string' ? first.reference_code.trim() : '',
+        applicantName: '',
+        age: 0,
+        isMinor: false,
+        guardianName: '',
+        contactPlaceholder: '',
+        requestedProgram: '',
+        experienceLevel: '',
+        submittedLabel: formatReadableDate(first.created_at),
+        status: mapDbAdmissionStatusToUi(
+          typeof first.status === 'string' ? first.status : 'pending',
+        ),
+        reviewerNotes: '',
+        convertedToStudent: false,
+      },
+    };
   }
 
   if (rpcRes.error && !isMissingRpcError(rpcRes.error)) {
@@ -391,41 +414,12 @@ export async function lookupSupabaseApplicationStatus(
     };
   }
 
-  // Only works when current session (e.g., signed-in admin) has SELECT permission
-  const { data, error } = await rawSupabase
-    .from('admissions')
-    .select('*')
-    .ilike('reference_code', cleanRef)
-    .limit(1);
-
-  if (error) {
-    return {
-      ok: false,
-      error:
-        'Application status tracking is not enabled in Supabase yet (missing lookup_application_status RPC or reference_code column).',
-      schemaMissingHint: true,
-    };
-  }
-
-  const row = (data?.[0] as Record<string, unknown> | undefined) ?? null;
-  if (!row) return { ok: true, data: null };
-
-  const candidatePhones = [
-    row.whatsapp_number,
-    row.guardian_phone,
-    row.phone,
-    row.student_phone,
-  ]
-    .map((v) => String(v ?? '').replace(/\D/g, ''))
-    .filter((d) => d.length >= 7);
-
-  const last7 = cleanDigits.slice(-7);
-  const matchesContact = candidatePhones.some((digits) => digits.endsWith(last7));
-  if (!matchesContact) {
-    return { ok: true, data: null };
-  }
-
-  return { ok: true, data: mapAdmissionRow(row, 0) };
+  return {
+    ok: false,
+    error:
+      'Application status tracking is not enabled in Supabase yet (missing lookup_application_status RPC).',
+    schemaMissingHint: true,
+  };
 }
 
 export async function upsertSupabaseStudent(

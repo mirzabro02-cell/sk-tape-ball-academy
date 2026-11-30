@@ -76,7 +76,7 @@ export function ApplicationStatusPage() {
   function validateLookup(): LookupErrors {
     const nextErrors: LookupErrors = {};
     if (!reference.trim() || reference.trim().length < 4) {
-      nextErrors.reference = 'Please enter your application reference ID (e.g., ADM-26-01001).';
+      nextErrors.reference = 'Please enter your persisted application reference ID.';
     }
     if (!contactPhone.trim()) {
       nextErrors.contactPhone =
@@ -134,7 +134,7 @@ export function ApplicationStatusPage() {
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <Input
               label="Application Reference"
-              placeholder="e.g., ADM-26-01001"
+              placeholder="Paste your persisted reference ID"
               value={reference}
               onChange={(e) => {
                 setReference(e.target.value);
@@ -199,11 +199,11 @@ export function ApplicationStatusPage() {
                 No Matching Application Found
               </h2>
               <p className="text-sm leading-relaxed text-[#475569] dark:text-[#B4C4DC]">
-                We could not find an application matching reference{' '}
+                We could not verify an application matching reference{' '}
                 <strong className="text-[#07152C] dark:text-white">{reference.trim()}</strong> and
-                the entered contact number. Double-check both the reference ID and the phone or
-                WhatsApp number used during registration, or contact SK Tape Ball Academy for
-                assistance.
+                the entered contact number. Double-check both your persisted reference ID and the
+                phone or WhatsApp number used during registration, or contact SK Tape Ball Academy
+                for assistance.
               </p>
             </div>
           </div>
@@ -226,7 +226,7 @@ export function ApplicationStatusPage() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#7F95B8]">
                   Reference ID
                 </p>
-                <p className="font-mono text-sm font-bold text-[#07152C] dark:text-white">
+                <p className="font-mono text-sm font-bold break-all text-[#07152C] dark:text-white">
                   {matchedApplication.referencePlaceholder}
                 </p>
               </div>
@@ -242,35 +242,14 @@ export function ApplicationStatusPage() {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 border-t border-[#E2E8F0] pt-4 text-sm sm:grid-cols-3 dark:border-white/10">
-              <div>
-                <p className="text-xs text-[#64748B] dark:text-[#7F95B8]">Applicant</p>
-                <p className="font-semibold text-[#07152C] dark:text-white">
-                  {matchedApplication.applicantName}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-[#64748B] dark:text-[#7F95B8]">Program</p>
-                <p className="font-semibold text-[#07152C] dark:text-white">
-                  {matchedApplication.requestedProgram}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-[#64748B] dark:text-[#7F95B8]">Submitted</p>
-                <p className="font-semibold text-[#07152C] dark:text-white">
-                  {matchedApplication.submittedLabel}
-                </p>
-              </div>
+            <div className="border-t border-[#E2E8F0] pt-4 text-sm dark:border-white/10">
+              <p className="text-xs text-[#64748B] dark:text-[#7F95B8]">Submitted</p>
+              <p className="font-semibold text-[#07152C] dark:text-white">
+                {matchedApplication.submittedLabel}
+              </p>
             </div>
 
             <p className="text-sm text-[#475569] dark:text-[#B4C4DC]">{statusMeta.summary}</p>
-
-            {matchedApplication.reviewerNotes && (
-              <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3.5 text-xs text-[#475569] dark:border-white/10 dark:bg-[#0F213B] dark:text-[#B4C4DC]">
-                <strong className="text-[#07152C] dark:text-white">Notes:</strong>{' '}
-                {matchedApplication.reviewerNotes}
-              </div>
-            )}
           </div>
         </Card>
       )}

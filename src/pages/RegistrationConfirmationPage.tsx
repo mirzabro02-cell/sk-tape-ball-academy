@@ -125,7 +125,7 @@ export function RegistrationConfirmationPage() {
               <p className="text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-[#7F95B8]">
                 Application Reference ID
               </p>
-              <p className="font-mono text-lg font-bold tracking-wide text-[#07152C] dark:text-white">
+              <p className="font-mono text-lg font-bold tracking-wide break-all text-[#07152C] dark:text-white">
                 {refCode}
               </p>
             </div>

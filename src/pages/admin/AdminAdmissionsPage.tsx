@@ -58,6 +58,8 @@ export function AdminAdmissionsPage() {
         !q ||
         app.applicantName.toLowerCase().includes(q) ||
         app.referencePlaceholder.toLowerCase().includes(q) ||
+        app.id.toLowerCase().includes(q) ||
+        app.contactPlaceholder.toLowerCase().includes(q) ||
         app.requestedProgram.toLowerCase().includes(q);
       const matchesStatus = statusFilter === 'All' || app.status === statusFilter;
       return matchesQ && matchesStatus;
@@ -191,7 +193,7 @@ export function AdminAdmissionsPage() {
                       className="hover:bg-[#F5F7FA]/60 dark:hover:bg-[#162B4D]/60"
                     >
                       <td className="px-4 py-3 font-mono font-semibold text-[#07152C] dark:text-[#D5A52B] whitespace-nowrap">
-                        {app.referencePlaceholder || 'Unassigned'}
+                        {app.referencePlaceholder || app.id}
                       </td>
                       <td className="px-4 py-3">
                         <p className="font-bold text-[#07152C] dark:text-white">
