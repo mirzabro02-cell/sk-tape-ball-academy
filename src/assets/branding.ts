@@ -18,6 +18,9 @@ export const OFFICIAL_LOGO_CONFIG = {
 
 export const HERO_STADIUM_VISUAL = heroStadiumImg;
 
+export const ABOUT_HERO_GROUND_VISUAL =
+  '/assets/aistudio/Gemini_Generated_Image_db8s56db8s56db8s_e5aaad16.jpg';
+
 export const ADMIN_IMAGE_ASSETS = [
   { label: 'Stadium Tape Ball Action Hero', path: heroStadiumImg },
   { label: 'Academy Twilight Pitch', path: heroImg },

@@ -4,7 +4,11 @@ import lanesImg from '@/src/assets/images/academy_training_lanes_1795439225599.j
 import battingImg from '@/src/assets/images/drill_power_batting_1795439224792.jpg';
 import paceImg from '@/src/assets/images/drill_pace_bowling_1795439224452.jpg';
 import fieldingImg from '@/src/assets/images/drill_fielding_agility_1795439226739.jpg';
-import { HERO_STADIUM_VISUAL, OFFICIAL_LOGO_CONFIG } from '@/src/assets/branding';
+import {
+  ABOUT_HERO_GROUND_VISUAL,
+  HERO_STADIUM_VISUAL,
+  OFFICIAL_LOGO_CONFIG,
+} from '@/src/assets/branding';
 import { ACADEMY_BRAND } from '@/src/data/brand';
 import { isSupabaseConfigured } from '@/src/services/supabaseClient';
 import {
@@ -203,7 +207,14 @@ const DEFAULT_SITE_SETTINGS: AcademySiteSettings = {
   heroMedia: createManagedMedia(HERO_STADIUM_VISUAL, { fit: 'cover', posX: 70, posY: 35, scale: 1 }),
   aboutMedia: createManagedMedia(lanesImg, { fit: 'cover', posX: 50, posY: 50, scale: 1 }),
   ownerMedia: createManagedMedia(null, { fit: 'cover', posX: 50, posY: 25, scale: 1 }),
-  pageHeroBackgrounds: {},
+  pageHeroBackgrounds: {
+    about: createManagedMedia(ABOUT_HERO_GROUND_VISUAL, {
+      fit: 'cover',
+      posX: 55,
+      posY: 50,
+      scale: 1,
+    }),
+  },
   maintenance: {
     enabled: false,
     heading: "We're Under Maintenance",
@@ -577,11 +588,13 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
           : DEFAULT_SITE_SETTINGS.heroMedia,
       aboutMedia: raw.siteSettings?.aboutMedia ?? DEFAULT_SITE_SETTINGS.aboutMedia,
       ownerMedia: raw.siteSettings?.ownerMedia ?? DEFAULT_SITE_SETTINGS.ownerMedia,
-      pageHeroBackgrounds:
-        raw.siteSettings?.pageHeroBackgrounds &&
+      pageHeroBackgrounds: {
+        ...DEFAULT_SITE_SETTINGS.pageHeroBackgrounds,
+        ...(raw.siteSettings?.pageHeroBackgrounds &&
         typeof raw.siteSettings.pageHeroBackgrounds === 'object'
           ? raw.siteSettings.pageHeroBackgrounds
-          : DEFAULT_SITE_SETTINGS.pageHeroBackgrounds,
+          : {}),
+      },
       aboutValues: Array.isArray(raw.siteSettings?.aboutValues)
         ? raw.siteSettings.aboutValues
         : DEFAULT_SITE_SETTINGS.aboutValues,

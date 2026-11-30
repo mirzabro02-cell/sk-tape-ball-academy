@@ -6,7 +6,7 @@ import lanesImg from '@/src/assets/images/academy_training_lanes_1795439225599.j
 import battingImg from '@/src/assets/images/drill_power_batting_1795439224792.jpg';
 import paceImg from '@/src/assets/images/drill_pace_bowling_1795439224452.jpg';
 import fieldingImg from '@/src/assets/images/drill_fielding_agility_1795439226739.jpg';
-import { HERO_STADIUM_VISUAL } from '@/src/assets/branding';
+import { ABOUT_HERO_GROUND_VISUAL, HERO_STADIUM_VISUAL } from '@/src/assets/branding';
 import {
   PUBLIC_PAGE_HERO_DEFINITIONS,
   useAcademyState,
@@ -156,6 +156,7 @@ export function AdminWebsiteContentPage() {
   const activePageHeroDef = PUBLIC_PAGE_HERO_DEFINITIONS.find((p) => p.key === activePageHeroKey);
 
   const heroPresetAssets = [
+    { label: 'Floodlit Cricket Ground & Practice Nets', src: ABOUT_HERO_GROUND_VISUAL },
     { label: 'Stadium Tape Ball Action Hero', src: HERO_STADIUM_VISUAL },
     { label: 'Floodlit Pitch Backdrop', src: heroImg },
     { label: 'Practice Lanes', src: lanesImg },
@@ -415,7 +416,7 @@ export function AdminWebsiteContentPage() {
                   <ImageManager
                     label="Owner Photo"
                     emptyPlaceholderLabel="Add Owner Photo"
-                    helperText="Upload an actual portrait of Founder / Owner Sami Khan for the public About page. Adjust framing to keep the subject visible on desktop and mobile; leave empty to hide the photo area publicly."
+                    helperText="Upload an actual portrait of Founder / Owner Sami Khan for the About page hero and Founder Story. Adjust crop, zoom, fit, and focal position to keep the subject visible on desktop and mobile; leave empty to display a generic silhouette placeholder in the hero."
                     value={state.siteSettings.ownerMedia}
                     onChange={(ownerMedia) =>
                       updateSiteSettings((prev) => ({ ...prev, ownerMedia }))
