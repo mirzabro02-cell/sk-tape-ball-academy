@@ -170,6 +170,7 @@ export interface AdminMediaItem {
   category: 'Training Drills' | 'Match Highlights' | 'Bowling Clinic' | 'Campus & Ground';
   caption: string;
   assetPath: string;
+  videoUrl?: string;
   imageTransform?: ImageTransformConfig;
   published: boolean;
   uploadedLabel: string;

@@ -22,7 +22,8 @@ export function MainLayout() {
     location.pathname === '/about' ||
     location.pathname === '/programs' ||
     location.pathname === '/coaches' ||
-    location.pathname === '/matches';
+    location.pathname === '/matches' ||
+    location.pathname === '/gallery';
 
   return (
     <div className="min-h-screen flex flex-col overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors duration-200">

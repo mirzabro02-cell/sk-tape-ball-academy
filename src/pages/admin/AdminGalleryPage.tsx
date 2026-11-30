@@ -1,10 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, Film, Image as ImageIcon, Pencil, Trash2, Upload } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
-import { ADMIN_IMAGE_ASSETS } from '@/src/assets/branding';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import type { AdminMediaItem } from '@/src/types/admin';
 import { createManagedMedia, type ManagedMediaValue } from '@/src/types/media';
+import { isSeededSampleMedia } from '@/src/utils/gallery';
+import { sanitizeExternalUrl } from '@/src/utils/validation';
 import {
   AdminConfirmDialog,
   AdminEmptyState,
@@ -45,9 +46,8 @@ export function AdminGalleryPage() {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<AdminMediaItem['category']>('Training Drills');
   const [caption, setCaption] = useState('');
-  const [mediaValue, setMediaValue] = useState<ManagedMediaValue>(
-    createManagedMedia(ADMIN_IMAGE_ASSETS[0]?.path),
-  );
+  const [videoUrl, setVideoUrl] = useState('');
+  const [mediaValue, setMediaValue] = useState<ManagedMediaValue>(createManagedMedia(null));
   const [published, setPublished] = useState(true);
 
   const filtered = useMemo(() => {
@@ -64,6 +64,7 @@ export function AdminGalleryPage() {
     setTitle('');
     setCategory('Training Drills');
     setCaption('');
+    setVideoUrl('');
     setMediaValue(createManagedMedia(null));
     setPublished(true);
     setFormOpen(true);
@@ -75,14 +76,45 @@ export function AdminGalleryPage() {
     setTitle(item.title);
     setCategory(item.category);
     setCaption(item.caption);
-    setMediaValue(createManagedMedia(item.assetPath, item.imageTransform));
-    setPublished(item.published);
+    setVideoUrl(item.videoUrl ?? '');
+    setMediaValue(
+      createManagedMedia(isSeededSampleMedia(item) ? null : item.assetPath, item.imageTransform),
+    );
+    setPublished(isSeededSampleMedia(item) ? false : item.published);
     setFormOpen(true);
   }
 
   function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!title.trim() || !mediaValue.src) return;
+    const cleanedTitle = title.trim();
+    const cleanedSrc = mediaValue.src?.trim() ?? '';
+    if (!cleanedTitle || !cleanedSrc) return;
+
+    const duplicateAsset = media.some(
+      (item) => item.id !== editing?.id && item.assetPath.trim() === cleanedSrc,
+    );
+    if (duplicateAsset) {
+      showToast(
+        'Distinct Image Required',
+        'Each gallery item must have its own image rather than reusing an image from another item.',
+        'warning',
+      );
+      return;
+    }
+
+    let cleanedVideoUrl: string | undefined;
+    if (mediaType === 'video' && videoUrl.trim()) {
+      const validVideo = sanitizeExternalUrl(videoUrl);
+      if (!validVideo) {
+        showToast(
+          'Invalid Video URL',
+          'Please enter a valid http:// or https:// video link, or leave the field blank.',
+          'warning',
+        );
+        return;
+      }
+      cleanedVideoUrl = validVideo;
+    }
 
     if (editing) {
       setGallery((prev) =>
@@ -91,25 +123,28 @@ export function AdminGalleryPage() {
             ? {
                 ...m,
                 mediaType,
-                title: title.trim(),
+                title: cleanedTitle,
                 category,
                 caption: caption.trim(),
-                assetPath: mediaValue.src || m.assetPath,
+                assetPath: cleanedSrc,
+                videoUrl: cleanedVideoUrl,
                 imageTransform: mediaValue.transform,
                 published,
+                uploadedLabel: 'Uploaded',
               }
             : m,
         ),
       );
-      showToast('Gallery Updated', `${title.trim()} saved.`);
+      showToast('Gallery Updated', `${cleanedTitle} saved.`);
     } else {
       const next: AdminMediaItem = {
         id: `med-${Date.now()}`,
         mediaType,
-        title: title.trim(),
+        title: cleanedTitle,
         category,
         caption: caption.trim(),
-        assetPath: mediaValue.src,
+        assetPath: cleanedSrc,
+        videoUrl: cleanedVideoUrl,
         imageTransform: mediaValue.transform,
         published,
         uploadedLabel: 'Uploaded',
@@ -120,11 +155,32 @@ export function AdminGalleryPage() {
     setFormOpen(false);
   }
 
+  function handleTogglePublish(item: AdminMediaItem) {
+    if (!item.published && isSeededSampleMedia(item)) {
+      showToast(
+        'Real Photo Required',
+        'Replace this sample visual with an uploaded academy photo before publishing.',
+        'warning',
+      );
+      openEdit(item);
+      return;
+    }
+
+    setGallery((prev) =>
+      prev.map((m) => (m.id === item.id ? { ...m, published: !m.published } : m)),
+    );
+    showToast(
+      item.published ? 'Media Hidden' : 'Media Published',
+      `${item.title} visibility updated.`,
+      'info',
+    );
+  }
+
   return (
     <div className="space-y-5">
       <AdminPageHeader
         title="Gallery & Media Management"
-        description="Upload or link academy photos and cover thumbnails, adjust framing, and control publication."
+        description="Upload or link real academy photos and video thumbnails, adjust framing, and control publication."
         actions={
           <Button type="button" variant="primary" size="sm" onClick={openUpload}>
             <Upload className="h-4 w-4" aria-hidden="true" />
@@ -176,91 +232,103 @@ export function AdminGalleryPage() {
         <Card padding="md">
           <AdminEmptyState
             title="No media items match"
-            description="Switch filters or upload a new photo using Device Upload or URL."
+            description="Upload a real photo using Device Upload or an HTTPS image URL."
+            action={
+              <Button type="button" variant="primary" size="sm" onClick={openUpload}>
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                <span>Add First Media Item</span>
+              </Button>
+            }
           />
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((item) => (
-            <Card key={item.id} padding="sm" className="flex flex-col justify-between gap-3">
-              <div className="space-y-3">
-                <MediaImage
-                  src={item.assetPath}
-                  alt={item.title}
-                  transform={item.imageTransform}
-                  className="aspect-video w-full rounded-[10px]"
-                />
-
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#64748B] dark:text-[#A3B4CC]">
-                      {item.mediaType === 'video' ? (
-                        <Film className="h-3.5 w-3.5 text-[#C8202B] dark:text-[#FCA5A5]" aria-hidden="true" />
-                      ) : (
-                        <ImageIcon className="h-3.5 w-3.5 text-[#D5A52B]" aria-hidden="true" />
-                      )}
-                      <span>
-                        {item.category} · {item.mediaType.toUpperCase()}
-                      </span>
-                    </p>
-                    <h2 className="text-sm font-bold text-[#07152C] dark:text-white truncate">
-                      {item.title}
-                    </h2>
-                  </div>
-                  <AdminStatusBadge
-                    label={item.published ? 'Published' : 'Hidden'}
-                    variant={item.published ? 'success' : 'neutral'}
+          {filtered.map((item) => {
+            const isSample = isSeededSampleMedia(item);
+            return (
+              <Card key={item.id} padding="sm" className="flex flex-col justify-between gap-3">
+                <div className="space-y-3">
+                  <MediaImage
+                    src={item.assetPath}
+                    alt={item.title}
+                    transform={item.imageTransform}
+                    className="aspect-video w-full rounded-[10px]"
                   />
+
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#64748B] dark:text-[#A3B4CC]">
+                        {item.mediaType === 'video' ? (
+                          <Film
+                            className="h-3.5 w-3.5 text-[#C8202B] dark:text-[#FCA5A5]"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ImageIcon className="h-3.5 w-3.5 text-[#D5A52B]" aria-hidden="true" />
+                        )}
+                        <span>
+                          {item.category} · {item.mediaType.toUpperCase()}
+                        </span>
+                      </p>
+                      <h2 className="text-sm font-bold text-[#07152C] dark:text-white truncate">
+                        {item.title}
+                      </h2>
+                    </div>
+                    <AdminStatusBadge
+                      label={isSample ? 'Sample (Hidden)' : item.published ? 'Published' : 'Hidden'}
+                      variant={!isSample && item.published ? 'success' : 'neutral'}
+                    />
+                  </div>
+
+                  {item.caption && (
+                    <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">{item.caption}</p>
+                  )}
+
+                  {isSample && (
+                    <p className="text-[11px] font-medium text-[#B45309] dark:text-[#FBBF24]">
+                      Hidden sample visual — replace with an approved academy upload to publish.
+                    </p>
+                  )}
                 </div>
 
-                {item.caption && (
-                  <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">{item.caption}</p>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3 dark:border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(item)}
-                  aria-label={`Delete ${item.title}`}
-                  className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#C8202B]/30 px-2.5 text-[11px] font-semibold text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/35 dark:text-[#FCA5A5] cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Delete</span>
-                </button>
-                <div className="flex items-center gap-1.5">
-                  <Button
+                <div className="flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3 dark:border-white/10">
+                  <button
                     type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setGallery((prev) =>
-                        prev.map((m) =>
-                          m.id === item.id ? { ...m, published: !m.published } : m,
-                        ),
-                      );
-                    }}
+                    onClick={() => setDeleteTarget(item)}
+                    aria-label={`Delete ${item.title}`}
+                    className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#C8202B]/30 px-2.5 text-[11px] font-semibold text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/35 dark:text-[#FCA5A5] cursor-pointer"
                   >
-                    {item.published ? (
-                      <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                    ) : (
-                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    <span>{item.published ? 'Hide' : 'Publish'}</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => openEdit(item)}
-                  >
-                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Edit</span>
-                  </Button>
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Delete</span>
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleTogglePublish(item)}
+                    >
+                      {!isSample && item.published ? (
+                        <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{!isSample && item.published ? 'Hide' : 'Publish'}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => openEdit(item)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Edit</span>
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -272,11 +340,12 @@ export function AdminGalleryPage() {
       >
         <form onSubmit={handleSave} className="space-y-4">
           <ImageManager
-            label="Media Visual"
+            label={mediaType === 'video' ? 'Video Cover Thumbnail' : 'Academy Photo'}
+            helperText="Upload an original academy image or enter a verified image URL. Each item uses its own unique photo."
+            emptyPlaceholderLabel="Upload or link academy photo"
             value={mediaValue}
             onChange={setMediaValue}
             aspectRatio="16/9"
-            presetAssets={ADMIN_IMAGE_ASSETS.map((a) => ({ label: a.label, src: a.path }))}
             storageFolder="gallery"
           />
 
@@ -297,17 +366,30 @@ export function AdminGalleryPage() {
               options={CATEGORIES.map((c) => ({ value: c, label: c }))}
             />
           </div>
+
           <Input
             label="Title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             required
           />
+
+          {mediaType === 'video' && (
+            <Input
+              label="Video URL (Optional)"
+              type="url"
+              value={videoUrl}
+              onChange={(e) => setVideoUrl(e.target.value)}
+              placeholder="https://example.com/highlight-video"
+            />
+          )}
+
           <Textarea
-            label="Caption"
+            label="Caption (Optional)"
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
           />
+
           <label className="inline-flex items-center gap-2.5 text-sm text-[#07152C] dark:text-[#E2E8F0] cursor-pointer">
             <input
               type="checkbox"
