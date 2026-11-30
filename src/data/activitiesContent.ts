@@ -10,10 +10,8 @@ export type ScheduleDay =
 export type ScheduleCategory =
   | 'Fitness & Agility'
   | 'Batting'
-  | 'Fast Bowling'
-  | 'Spin Bowling'
+  | 'Tape Ball Bowling'
   | 'Fielding'
-  | 'Wicket Keeping'
   | 'Match Simulation';
 
 export const SCHEDULE_DAYS: ScheduleDay[] = [
@@ -29,10 +27,8 @@ export const SCHEDULE_DAYS: ScheduleDay[] = [
 export const SCHEDULE_CATEGORIES: ScheduleCategory[] = [
   'Fitness & Agility',
   'Batting',
-  'Fast Bowling',
-  'Spin Bowling',
+  'Tape Ball Bowling',
   'Fielding',
-  'Wicket Keeping',
   'Match Simulation',
 ];
 

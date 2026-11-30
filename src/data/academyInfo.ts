@@ -140,7 +140,7 @@ export const TRAINING_PROGRAMS_DATA: TrainingProgramDetail[] = [
       'Step-by-step shot progression drills using structured feed variations',
       'Target-zone net sessions and single-wicket pressure scenarios',
     ],
-    relatedSlugs: ['fast-bowling', 'fitness-agility', 'personal-coaching'],
+    relatedSlugs: ['fast-bowling', 'fitness-agility', 'fielding'],
     scheduleAndFeeNote:
       'Diagnostic assessment begins upon registration review in Sabzazar, Lahore. Apply online to schedule onboarding.',
   },
@@ -175,7 +175,7 @@ export const TRAINING_PROGRAMS_DATA: TrainingProgramDetail[] = [
       'Target-cone grid bowling measuring length consistency',
       'Simulated over-by-over tactical spells with set field rings',
     ],
-    relatedSlugs: ['batting', 'spin-bowling', 'fitness-agility'],
+    relatedSlugs: ['batting', 'fitness-agility', 'fielding'],
     scheduleAndFeeNote:
       'Available across weekday and evening practice tracks in Sabzazar, Lahore.',
   },
@@ -210,7 +210,7 @@ export const TRAINING_PROGRAMS_DATA: TrainingProgramDetail[] = [
       'Pressure ground-fielding relays with target stumps',
       'Conditioning-integrated fielding circuits at match speed',
     ],
-    relatedSlugs: ['wicket-keeping', 'fitness-agility', 'beginner'],
+    relatedSlugs: ['fitness-agility', 'batting', 'fast-bowling'],
     scheduleAndFeeNote:
       'Included as a core athletic requirement across academy training cohorts.',
   },
@@ -422,7 +422,7 @@ export const FACILITIES_PAGE_CONTENT = {
   kicker: 'Academy Facilities',
   title: 'Training Environment & Practice Infrastructure',
   heroDescription:
-    'Operating in Sabzazar, Lahore, our training environment supports structured fitness conditioning, diagnostic batting lanes, pace and spin target bowling, and complete catching stations.',
+    'Operating in Sabzazar, Lahore, our training environment supports structured fitness conditioning, diagnostic batting lanes, tape ball bowling practice, and catching stations.',
   overview:
     'Focused cricket development depends on well-organized training lanes, clear bowling targets, structured fielding areas, and disciplined safety standards across every session.',
   trainingAreas: [
@@ -472,9 +472,9 @@ export const FACILITIES_PAGE_CONTENT = {
         'Specialized catching aids and drill setups for close-in reflexes, fast reactions, and high boundary tracking.',
     },
     {
-      title: 'Wicket-Keeping & Safety Equipment',
+      title: 'Practice Nets & Safety Equipment',
       description:
-        'Protective pads, keeping gloves, and organized lane separation to keep high-tempo sessions safe.',
+        'Protective practice gear and organized lane separation to keep high-tempo sessions safe.',
     },
   ],
   safetyStandards: [

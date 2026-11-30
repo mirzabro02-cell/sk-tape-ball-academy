@@ -148,6 +148,7 @@ export interface AdminMatch {
   academyScore: string;
   opponentScore: string;
   resultSummary: string;
+  published?: boolean;
 }
 
 export interface AdminAchievement {

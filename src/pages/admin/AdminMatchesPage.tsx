@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { ClipboardList, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ClipboardList, Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import type { AdminMatch, MatchRecordStatus } from '@/src/types/admin';
+import { isVerifiedPublishedMatch, sanitizeVerifiedMatchField } from '@/src/utils/matches';
 import {
   AdminConfirmDialog,
   AdminEmptyState,
@@ -35,11 +36,12 @@ export function AdminMatchesPage() {
 
   const [title, setTitle] = useState('');
   const [matchType, setMatchType] = useState<AdminMatch['matchType']>('Night Tape Ball Event');
-  const [academyTeam, setAcademyTeam] = useState('SK Tape Ball Academy XI');
+  const [academyTeam, setAcademyTeam] = useState('SK Tape Ball Academy');
   const [opponentTeam, setOpponentTeam] = useState('');
   const [datePlaceholder, setDatePlaceholder] = useState('');
   const [locationPlaceholder, setLocationPlaceholder] = useState(state.siteSettings.locationText);
   const [status, setStatus] = useState<MatchRecordStatus>('Upcoming');
+  const [published, setPublished] = useState(true);
 
   const [academyScore, setAcademyScore] = useState('');
   const [opponentScore, setOpponentScore] = useState('');
@@ -49,11 +51,12 @@ export function AdminMatchesPage() {
     setEditing(null);
     setTitle('');
     setMatchType('Night Tape Ball Event');
-    setAcademyTeam('SK Tape Ball Academy XI');
+    setAcademyTeam('SK Tape Ball Academy');
     setOpponentTeam('');
     setDatePlaceholder('');
     setLocationPlaceholder(state.siteSettings.locationText);
     setStatus('Upcoming');
+    setPublished(true);
     setFormOpen(true);
   }
 
@@ -63,22 +66,36 @@ export function AdminMatchesPage() {
     setMatchType(m.matchType);
     setAcademyTeam(m.academyTeam);
     setOpponentTeam(m.opponentTeam);
-    setDatePlaceholder(m.datePlaceholder);
-    setLocationPlaceholder(m.locationPlaceholder);
+    setDatePlaceholder(sanitizeVerifiedMatchField(m.datePlaceholder));
+    setLocationPlaceholder(sanitizeVerifiedMatchField(m.locationPlaceholder));
     setStatus(m.status);
+    setPublished(m.published !== false);
     setFormOpen(true);
   }
 
   function openScorecard(m: AdminMatch) {
     setScorecardMatch(m);
-    setAcademyScore(m.academyScore);
-    setOpponentScore(m.opponentScore);
-    setResultSummary(m.resultSummary);
+    setAcademyScore(sanitizeVerifiedMatchField(m.academyScore));
+    setOpponentScore(sanitizeVerifiedMatchField(m.opponentScore));
+    setResultSummary(sanitizeVerifiedMatchField(m.resultSummary));
   }
 
   function handleSaveMatch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!title.trim() || !opponentTeam.trim()) return;
+    const cleanedTitle = sanitizeVerifiedMatchField(title);
+    const cleanedAcademy = sanitizeVerifiedMatchField(academyTeam);
+    const cleanedOpponent = sanitizeVerifiedMatchField(opponentTeam);
+    const cleanedDate = sanitizeVerifiedMatchField(datePlaceholder);
+    const cleanedLocation = sanitizeVerifiedMatchField(locationPlaceholder);
+
+    if (!cleanedTitle || !cleanedAcademy || !cleanedOpponent || !cleanedDate || !cleanedLocation) {
+      showToast(
+        'Verified Details Required',
+        'Please enter confirmed title, teams, date, and venue before saving.',
+        'warning',
+      );
+      return;
+    }
 
     if (editing) {
       setMatches((prev) =>
@@ -86,31 +103,33 @@ export function AdminMatchesPage() {
           m.id === editing.id
             ? {
                 ...m,
-                title: title.trim(),
+                title: cleanedTitle,
                 matchType,
-                academyTeam: academyTeam.trim(),
-                opponentTeam: opponentTeam.trim(),
-                datePlaceholder: datePlaceholder.trim() || 'Date TBD',
-                locationPlaceholder: locationPlaceholder.trim() || state.siteSettings.locationText,
+                academyTeam: cleanedAcademy,
+                opponentTeam: cleanedOpponent,
+                datePlaceholder: cleanedDate,
+                locationPlaceholder: cleanedLocation,
                 status,
+                published,
               }
             : m,
         ),
       );
-      showToast('Match Updated', `${title.trim()} saved.`);
+      showToast('Match Updated', `${cleanedTitle} saved.`);
     } else {
       const next: AdminMatch = {
         id: `match-${Date.now()}`,
-        title: title.trim(),
+        title: cleanedTitle,
         matchType,
-        academyTeam: academyTeam.trim(),
-        opponentTeam: opponentTeam.trim(),
-        datePlaceholder: datePlaceholder.trim() || 'Date TBD',
-        locationPlaceholder: locationPlaceholder.trim() || state.siteSettings.locationText,
+        academyTeam: cleanedAcademy,
+        opponentTeam: cleanedOpponent,
+        datePlaceholder: cleanedDate,
+        locationPlaceholder: cleanedLocation,
         status,
-        academyScore: 'TBD',
-        opponentScore: 'TBD',
-        resultSummary: 'Scheduled academy competition fixture.',
+        academyScore: '',
+        opponentScore: '',
+        resultSummary: '',
+        published,
       };
       setMatches((prev) => [next, ...prev]);
       showToast('Match Created', `${next.title} added to schedule.`);
@@ -121,14 +140,23 @@ export function AdminMatchesPage() {
   function handleSaveScorecard(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!scorecardMatch) return;
+    const cleanedAcademyScore = sanitizeVerifiedMatchField(academyScore);
+    const cleanedOpponentScore = sanitizeVerifiedMatchField(opponentScore);
+    const cleanedSummary = sanitizeVerifiedMatchField(resultSummary);
+
+    if (!cleanedAcademyScore && !cleanedOpponentScore && !cleanedSummary) {
+      showToast('Result Required', 'Enter verified scores or a result summary.', 'warning');
+      return;
+    }
+
     setMatches((prev) =>
       prev.map((m) =>
         m.id === scorecardMatch.id
           ? {
               ...m,
-              academyScore: academyScore.trim(),
-              opponentScore: opponentScore.trim(),
-              resultSummary: resultSummary.trim(),
+              academyScore: cleanedAcademyScore,
+              opponentScore: cleanedOpponentScore,
+              resultSummary: cleanedSummary,
               status: 'Completed',
             }
           : m,
@@ -138,11 +166,23 @@ export function AdminMatchesPage() {
     setScorecardMatch(null);
   }
 
+  function togglePublish(m: AdminMatch) {
+    const nextPublished = m.published === false;
+    setMatches((prev) =>
+      prev.map((item) => (item.id === m.id ? { ...item, published: nextPublished } : item)),
+    );
+    showToast(
+      nextPublished ? 'Match Published' : 'Match Hidden',
+      `${m.title} visibility updated.`,
+      'info',
+    );
+  }
+
   return (
     <div className="space-y-5">
       <AdminPageHeader
         title="Matches & Events Management"
-        description="Publish academy-organized tape ball leagues, single-wicket events, and match scorecards."
+        description="Publish verified academy leagues, tournaments, single-wicket competitions, team matches, and scorecards."
         actions={
           <Button type="button" variant="primary" size="sm" onClick={openCreate}>
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -154,8 +194,8 @@ export function AdminMatchesPage() {
       {state.matches.length === 0 ? (
         <Card padding="md">
           <AdminEmptyState
-            title="No matches or league events published yet"
-            description="Create a fixture when announcing an academy tape ball league or single-wicket competition."
+            title="No verified matches or results added yet"
+            description="Add a match record once verified title, teams, date, and ground details are ready to publish."
             action={
               <Button type="button" variant="primary" size="sm" onClick={openCreate}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
@@ -166,69 +206,102 @@ export function AdminMatchesPage() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:items-start">
-          {state.matches.map((m) => (
-            <Card key={m.id} padding="md" className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#A3B4CC]">
-                    {m.matchType}
-                  </p>
-                  <h2 className="text-base font-bold text-[#07152C] dark:text-white">{m.title}</h2>
-                </div>
-                <AdminStatusBadge label={m.status} variant={MATCH_BADGE[m.status]} />
-              </div>
+          {state.matches.map((m) => {
+            const academyScoreDisplay = sanitizeVerifiedMatchField(m.academyScore);
+            const opponentScoreDisplay = sanitizeVerifiedMatchField(m.opponentScore);
+            const summaryDisplay = sanitizeVerifiedMatchField(m.resultSummary);
+            const isPubliclyVisible = isVerifiedPublishedMatch(m);
 
-              <div className="grid grid-cols-2 gap-3 rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] p-3 text-xs dark:border-white/10 dark:bg-[#07152C]">
-                <div>
-                  <p className="text-[#64748B] dark:text-[#A3B4CC]">{m.academyTeam}</p>
-                  <p className="font-mono font-bold text-[#07152C] dark:text-[#D5A52B]">
-                    {m.academyScore}
-                  </p>
+            return (
+              <Card key={m.id} padding="md" className="space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#A3B4CC]">
+                      {m.matchType}
+                    </p>
+                    <h2 className="text-base font-bold text-[#07152C] dark:text-white">{m.title}</h2>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 justify-end">
+                    <AdminStatusBadge label={m.status} variant={MATCH_BADGE[m.status]} />
+                    <AdminStatusBadge
+                      label={isPubliclyVisible ? 'Published' : 'Hidden'}
+                      variant={isPubliclyVisible ? 'success' : 'neutral'}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <p className="text-[#64748B] dark:text-[#A3B4CC]">{m.opponentTeam}</p>
-                  <p className="font-mono font-bold text-[#07152C] dark:text-white">
-                    {m.opponentScore}
-                  </p>
+
+                <div className="grid grid-cols-2 gap-3 rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] p-3 text-xs dark:border-white/10 dark:bg-[#07152C]">
+                  <div>
+                    <p className="text-[#64748B] dark:text-[#A3B4CC]">{m.academyTeam}</p>
+                    <p className="font-mono font-bold text-[#07152C] dark:text-[#D5A52B]">
+                      {academyScoreDisplay || '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[#64748B] dark:text-[#A3B4CC]">{m.opponentTeam}</p>
+                    <p className="font-mono font-bold text-[#07152C] dark:text-white">
+                      {opponentScoreDisplay || '—'}
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              <div className="text-xs text-[#64748B] dark:text-[#A3B4CC] space-y-1">
-                <p>
-                  <strong className="text-[#07152C] dark:text-white">Date &amp; Venue:</strong>{' '}
-                  {m.datePlaceholder} · {m.locationPlaceholder}
-                </p>
-                <p>
-                  <strong className="text-[#07152C] dark:text-white">Summary:</strong>{' '}
-                  {m.resultSummary}
-                </p>
-              </div>
+                <div className="text-xs text-[#64748B] dark:text-[#A3B4CC] space-y-1">
+                  <p>
+                    <strong className="text-[#07152C] dark:text-white">Date &amp; Venue:</strong>{' '}
+                    {m.datePlaceholder} · {m.locationPlaceholder}
+                  </p>
+                  {summaryDisplay && (
+                    <p>
+                      <strong className="text-[#07152C] dark:text-white">Summary:</strong>{' '}
+                      {summaryDisplay}
+                    </p>
+                  )}
+                  {m.published !== false && !isPubliclyVisible && (
+                    <p className="font-medium text-[#B45309] dark:text-[#FBBF24]">
+                      Add complete verified details (and scorecard if Completed) to show publicly.
+                    </p>
+                  )}
+                </div>
 
-              <div className="flex flex-wrap justify-end gap-2 border-t border-[#E2E8F0] pt-3 dark:border-white/10">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openScorecard(m)}
-                >
-                  <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Scorecard</span>
-                </Button>
-                <Button type="button" variant="secondary" size="sm" onClick={() => openEdit(m)}>
-                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Edit</span>
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(m)}
-                  aria-label={`Delete ${m.title}`}
-                  className="inline-flex h-10 items-center justify-center rounded-[10px] border border-[#C8202B]/30 px-3 text-xs text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/35 dark:text-[#FCA5A5] cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            </Card>
-          ))}
+                <div className="flex flex-wrap justify-end gap-2 border-t border-[#E2E8F0] pt-3 dark:border-white/10">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => togglePublish(m)}
+                  >
+                    {m.published !== false ? (
+                      <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>{m.published !== false ? 'Hide' : 'Publish'}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openScorecard(m)}
+                  >
+                    <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Scorecard</span>
+                  </Button>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => openEdit(m)}>
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Edit</span>
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(m)}
+                    aria-label={`Delete ${m.title}`}
+                    className="inline-flex h-10 items-center justify-center rounded-[10px] border border-[#C8202B]/30 px-3 text-xs text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/35 dark:text-[#FCA5A5] cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -242,7 +315,7 @@ export function AdminMatchesPage() {
             label="Match / Event Title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g. SK Floodlit Tape Ball League — Opening Night"
+            placeholder="Verified match or tournament title"
             required
           />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -251,9 +324,9 @@ export function AdminMatchesPage() {
               value={matchType}
               onChange={(e) => setMatchType(e.target.value as AdminMatch['matchType'])}
               options={[
-                { value: 'Night Tape Ball Event', label: 'Tape Ball League / Night Event' },
-                { value: 'Inter-Batch Challenge', label: 'Single-Wicket / Inter-Batch Event' },
-                { value: 'Practice Match', label: 'Practice Match' },
+                { value: 'Night Tape Ball Event', label: 'League / Tournament' },
+                { value: 'Inter-Batch Challenge', label: 'Single-Wicket Competition' },
+                { value: 'Practice Match', label: 'Team Match' },
               ]}
             />
             <Select
@@ -279,17 +352,30 @@ export function AdminMatchesPage() {
               required
             />
             <Input
-              label="Match Date"
+              label="Verified Date & Time"
               value={datePlaceholder}
               onChange={(e) => setDatePlaceholder(e.target.value)}
-              placeholder="e.g. Saturday, 12 Dec 2026 · 7:30 PM"
+              placeholder="Confirmed date and start time"
+              required
             />
             <Input
               label="Venue / Ground"
               value={locationPlaceholder}
               onChange={(e) => setLocationPlaceholder(e.target.value)}
+              required
             />
           </div>
+
+          <label className="inline-flex items-center gap-2.5 text-sm text-[#07152C] dark:text-[#E2E8F0] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={published}
+              onChange={(e) => setPublished(e.target.checked)}
+              className="h-4 w-4 accent-[#D5A52B]"
+            />
+            <span>Publish on website once details are verified</span>
+          </label>
+
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
             <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>
               Cancel
@@ -313,14 +399,14 @@ export function AdminMatchesPage() {
               label={`${scorecardMatch.academyTeam} Score`}
               value={academyScore}
               onChange={(e) => setAcademyScore(e.target.value)}
-              placeholder="e.g. 92/4 (8 Overs)"
+              placeholder="Confirmed academy score"
               required
             />
             <Input
               label={`${scorecardMatch.opponentTeam} Score`}
               value={opponentScore}
               onChange={(e) => setOpponentScore(e.target.value)}
-              placeholder="e.g. 85/6 (8 Overs)"
+              placeholder="Confirmed opponent score"
               required
             />
             <Textarea

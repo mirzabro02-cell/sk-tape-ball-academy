@@ -1,7 +1,8 @@
-import { Activity, ArrowRight, Crosshair, Target, Zap } from 'lucide-react';
+import { Activity, ArrowRight, Crosshair, Target, Trophy, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useAcademyState } from '@/src/context/AcademyStateContext';
+import { CONFIRMED_PROGRAM_IDS, useAcademyState } from '@/src/context/AcademyStateContext';
 import { TRAINING_PROGRAMS_PREVIEW } from '@/src/data/homeContent';
+import { sanitizeConfirmedText } from '@/src/utils/validation';
 import { RevealSection, StaggerGrid, StaggerItem } from '@/src/components/motion/MotionPrimitives';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -18,12 +19,25 @@ export function ProgramsPreviewSection() {
   const { state } = useAcademyState();
   const sectionMeta = state.websiteSections.find((s) => s.id === 'programs');
 
-  const confirmedPrograms = TRAINING_PROGRAMS_PREVIEW.filter((item) => {
+  const corePrograms = TRAINING_PROGRAMS_PREVIEW.filter((item) => {
     const matched = state.programs.find((p) => p.id === item.programId);
     return matched ? matched.published !== false : true;
   });
 
-  if (confirmedPrograms.length === 0) {
+  const extraPublishedPrograms = state.programs
+    .filter((p) => !CONFIRMED_PROGRAM_IDS.has(p.id) && p.published === true)
+    .map((p, idx) => ({
+      id: p.id,
+      programId: p.id,
+      code: p.code || String(corePrograms.length + idx + 1).padStart(2, '0'),
+      title: sanitizeConfirmedText(p.title),
+      description: sanitizeConfirmedText(p.description),
+    }))
+    .filter((p) => Boolean(p.title));
+
+  const visiblePrograms = [...corePrograms, ...extraPublishedPrograms];
+
+  if (visiblePrograms.length === 0) {
     return null;
   }
 
@@ -44,8 +58,8 @@ export function ProgramsPreviewSection() {
         />
 
         <StaggerGrid className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {confirmedPrograms.map((program) => {
-            const Icon = PROGRAM_ICONS[program.id as keyof typeof PROGRAM_ICONS] ?? Target;
+          {visiblePrograms.map((program) => {
+            const Icon = PROGRAM_ICONS[program.id as keyof typeof PROGRAM_ICONS] ?? Trophy;
 
             return (
               <StaggerItem key={program.id}>

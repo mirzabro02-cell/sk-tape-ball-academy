@@ -2,6 +2,7 @@ import { ArrowLeft, CalendarDays, MapPin, Trophy, Users } from 'lucide-react';
 import { useParams } from 'react-router-dom';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
+import { isVerifiedPublishedMatch, sanitizeVerifiedMatchField } from '@/src/utils/matches';
 import { RevealSection } from '@/src/components/motion/MotionPrimitives';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -12,7 +13,7 @@ export function MatchDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const { state } = useAcademyState();
 
-  const match = state.matches.find((item) => item.id === slug);
+  const match = state.matches.filter(isVerifiedPublishedMatch).find((item) => item.id === slug);
 
   useDocumentTitle(match ? match.title : 'Match Details Unavailable');
 
@@ -26,30 +27,35 @@ export function MatchDetailPage() {
           Requested Match or Event Unavailable
         </h1>
         <p className="text-sm text-[#475569] dark:text-[#B4C4DC]">
-          The requested fixture or match record could not be found. Return to the Matches &amp; Events directory to view active listings.
+          The requested fixture or match record could not be found. Return to the Matches &amp; Results page to view published academy activities.
         </p>
         <div className="pt-2 flex justify-center">
           <Button to="/matches" variant="primary">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to Matches &amp; Events</span>
+            <span>Back to Matches &amp; Results</span>
           </Button>
         </div>
       </Card>
     );
   }
 
+  const academyScore = sanitizeVerifiedMatchField(match.academyScore);
+  const opponentScore = sanitizeVerifiedMatchField(match.opponentScore);
+  const resultSummary = sanitizeVerifiedMatchField(match.resultSummary);
+
   return (
     <div className="space-y-12 sm:space-y-16">
       <PageHero
+        pageKey="matches"
         breadcrumbs={[
           { label: 'Home', to: '/' },
-          { label: 'Matches & Events', to: '/matches' },
+          { label: 'Matches & Results', to: '/matches' },
           { label: match.title },
         ]}
         kicker={`${match.matchType} · ${match.status}`}
         title={match.title}
         description={
-          match.resultSummary ||
+          resultSummary ||
           `${match.academyTeam} vs ${match.opponentTeam} organized by SK Tape Ball Academy.`
         }
         actions={
@@ -59,7 +65,7 @@ export function MatchDetailPage() {
             </Button>
             <Button to="/matches" variant="outlineLight" size="lg">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>All Matches &amp; Events</span>
+              <span>Matches &amp; Results</span>
             </Button>
           </>
         }
@@ -114,9 +120,9 @@ export function MatchDetailPage() {
                 <p className="text-base font-bold text-[#07152C] dark:text-white">
                   {match.academyTeam}
                 </p>
-                {match.academyScore && (
+                {academyScore && (
                   <p className="text-sm font-semibold text-[#475569] dark:text-[#B4C4DC]">
-                    {match.academyScore}
+                    {academyScore}
                   </p>
                 )}
               </div>
@@ -128,17 +134,17 @@ export function MatchDetailPage() {
                 <p className="text-base font-bold text-[#07152C] dark:text-white">
                   {match.opponentTeam}
                 </p>
-                {match.opponentScore && (
+                {opponentScore && (
                   <p className="text-sm font-semibold text-[#475569] dark:text-[#B4C4DC]">
-                    {match.opponentScore}
+                    {opponentScore}
                   </p>
                 )}
               </div>
             </div>
 
-            {match.resultSummary && (
+            {resultSummary && (
               <div className="rounded-[12px] border border-[#E2E8F0] bg-white p-4 text-sm text-[#07152C] dark:border-white/10 dark:bg-[#162B4D] dark:text-white">
-                <strong>Summary:</strong> {match.resultSummary}
+                <strong>Summary:</strong> {resultSummary}
               </div>
             )}
           </Card>
@@ -146,8 +152,8 @@ export function MatchDetailPage() {
       </RevealSection>
 
       <CtaBanner
-        title="Join Upcoming Academy Matches & League Cohorts"
-        description="Contact SK Tape Ball Academy or submit an online registration to join upcoming training cohorts."
+        title="Join Upcoming Academy Training & Match Activities"
+        description="Submit an online registration or reach out to SK Tape Ball Academy in Sabzazar, Lahore."
         primaryLabel="Register Now"
         primaryTo="/register"
         secondaryLabel="Contact Desk"

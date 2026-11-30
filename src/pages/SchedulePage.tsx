@@ -31,7 +31,7 @@ export function SchedulePage() {
         breadcrumbs={[{ label: 'Home', to: '/' }, { label: 'Training Schedule' }]}
         kicker="Weekly Timetable"
         title="Training Schedule & Session Structure"
-        description="Organized weekly coaching across athletic fitness, batting drill progressions, pace and spin bowling, catching stations, and match play."
+        description="Organized weekly coaching across fitness, batting drill progressions, tape ball bowling, catching stations, and match play."
         actions={
           <>
             <Button to="/register" variant="primary" size="lg">

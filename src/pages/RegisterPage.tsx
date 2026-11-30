@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
-import { useAcademyState } from '@/src/context/AcademyStateContext';
+import { CONFIRMED_PROGRAM_IDS, useAcademyState } from '@/src/context/AcademyStateContext';
 import { TRAINING_PROGRAMS_DATA } from '@/src/data/academyInfo';
 import {
   EXPERIENCE_OPTIONS,
@@ -15,6 +15,7 @@ import {
   calculateAgeFromDob,
   isValidEmailAddress,
   isValidPhoneNumber,
+  sanitizeConfirmedText,
 } from '@/src/utils/validation';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -67,15 +68,42 @@ const INITIAL_STATE: RegistrationFormState = {
   photographyConsent: false,
 };
 
+const CORE_OPTION_TO_ID: Record<string, string> = {
+  'fitness-agility': 'prog-fitness',
+  batting: 'prog-batting',
+  'fast-bowling': 'prog-bowling',
+  fielding: 'prog-fielding',
+};
+
 export function RegisterPage() {
   useDocumentTitle('Student Registration');
   const navigate = useNavigate();
-  const { submitAdmission } = useAcademyState();
+  const { state, submitAdmission } = useAcademyState();
 
   const [form, setForm] = useState<RegistrationFormState>(INITIAL_STATE);
   const [errors, setErrors] = useState<FormErrors>({});
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const programSelectOptions = useMemo(() => {
+    const coreFiltered = PROGRAM_SELECT_OPTIONS.filter((opt) => {
+      if (!opt.value) return true;
+      const mappedId = CORE_OPTION_TO_ID[opt.value];
+      if (!mappedId) return false;
+      const cmsRecord = state.programs.find((p) => p.id === mappedId);
+      return cmsRecord ? cmsRecord.published !== false : true;
+    });
+
+    const extraPublished = state.programs
+      .filter((p) => !CONFIRMED_PROGRAM_IDS.has(p.id) && p.published === true)
+      .map((p) => ({
+        label: sanitizeConfirmedText(p.title),
+        value: p.id,
+      }))
+      .filter((opt) => Boolean(opt.label));
+
+    return [...coreFiltered, ...extraPublished];
+  }, [state.programs]);
 
   const calculatedAge = useMemo(
     () => calculateAgeFromDob(form.dateOfBirth),
@@ -186,8 +214,12 @@ export function RegisterPage() {
     setIsSubmitting(true);
 
     try {
-      const matchedProgram = TRAINING_PROGRAMS_DATA.find((p) => p.slug === form.selectedProgram);
-      const programLabel = matchedProgram?.title ?? form.selectedProgram;
+      const matchedStaticProgram = TRAINING_PROGRAMS_DATA.find(
+        (p) => p.slug === form.selectedProgram,
+      );
+      const matchedAdminProgram = state.programs.find((p) => p.id === form.selectedProgram);
+      const programLabel =
+        matchedStaticProgram?.title ?? matchedAdminProgram?.title ?? form.selectedProgram;
       const studentName = form.studentName.trim();
 
       const res = await submitAdmission({
@@ -408,7 +440,7 @@ export function RegisterPage() {
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <Select
               label="Selected Training Program"
-              options={PROGRAM_SELECT_OPTIONS}
+              options={programSelectOptions}
               value={form.selectedProgram}
               onChange={(e) => updateField('selectedProgram', e.target.value)}
               error={errors.selectedProgram}

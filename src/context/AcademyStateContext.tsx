@@ -115,6 +115,7 @@ export interface AcademySiteSettings {
 }
 
 export interface AcademyPersistedState {
+  contentCleanupVersion?: number;
   siteSettings: AcademySiteSettings;
   coaches: AdminCoach[];
   programs: AdminProgram[];
@@ -134,6 +135,31 @@ export interface AcademyPersistedState {
 }
 
 const STORAGE_KEY = 'sk_academy_site_state_v1';
+const CURRENT_CONTENT_CLEANUP_VERSION = 1;
+
+export const CONFIRMED_PROGRAM_IDS = new Set([
+  'prog-fitness',
+  'prog-batting',
+  'prog-bowling',
+  'prog-fielding',
+]);
+
+const UNCONFIRMED_DEFAULT_PROGRAM_IDS = new Set([
+  'prog-keeping',
+  'prog-spin',
+  'prog-beginner',
+  'prog-advanced',
+  'prog-personal',
+]);
+
+const SEEDED_DEFAULT_GALLERY_IDS = new Set([
+  'med-stadium',
+  'med-hero',
+  'med-lanes',
+  'med-batting',
+  'med-bowling',
+  'med-fielding',
+]);
 
 const DEFAULT_SITE_SETTINGS: AcademySiteSettings = {
   academyName: ACADEMY_BRAND.name,
@@ -208,10 +234,10 @@ const DEFAULT_PROGRAMS: AdminProgram[] = [
   {
     id: 'prog-fitness',
     code: '01',
-    title: 'Athletic Fitness & Conditioning',
+    title: 'Fitness',
     category: 'Skill Track',
     description:
-      'Around 200 structured exercises building stamina, explosive power, sprint speed, mobility, flexibility, and joint elasticity.',
+      'Athletic conditioning for stamina, power, speed, mobility, flexibility, and elasticity.',
     imagePath: lanesImg,
     published: true,
     enrolledDemoCount: 0,
@@ -222,7 +248,7 @@ const DEFAULT_PROGRAMS: AdminProgram[] = [
     title: 'Tape Ball Batting',
     category: 'Skill Track',
     description:
-      'Individual strengths and weaknesses assessment paired with 20–25 structured practice methods per cricket shot.',
+      'Player assessment and focused practice to develop shot technique, timing, control, and consistency.',
     imagePath: battingImg,
     published: true,
     enrolledDemoCount: 0,
@@ -232,8 +258,7 @@ const DEFAULT_PROGRAMS: AdminProgram[] = [
     code: '03',
     title: 'Tape Ball Bowling',
     category: 'Skill Track',
-    description:
-      'Targeted drills to build raw pace, target accuracy, disciplined line and length, and variation control.',
+    description: 'Drills focused on bowling speed, accuracy, line, and length.',
     imagePath: paceImg,
     published: true,
     enrolledDemoCount: 0,
@@ -241,10 +266,9 @@ const DEFAULT_PROGRAMS: AdminProgram[] = [
   {
     id: 'prog-fielding',
     code: '04',
-    title: 'Fielding & Catching',
+    title: 'Fielding',
     category: 'Skill Track',
-    description:
-      'Complete fielding routines covering short catches, fast reaction catches, long and high boundary catches, and clean ground pickups.',
+    description: 'Catching and ground-fielding drills for movement, reaction, and control.',
     imagePath: fieldingImg,
     published: true,
     enrolledDemoCount: 0,
@@ -257,7 +281,7 @@ const DEFAULT_PROGRAMS: AdminProgram[] = [
     description:
       'Low crouch alignment, soft hands against sharp tape ball bounce, lateral footwork, and rapid stumping reflexes.',
     imagePath: fieldingImg,
-    published: true,
+    published: false,
     enrolledDemoCount: 0,
   },
   {
@@ -268,7 +292,7 @@ const DEFAULT_PROGRAMS: AdminProgram[] = [
     description:
       'Grip control, flight variation, and tactical stump-to-stump discipline for middle-over tape ball control.',
     imagePath: lanesImg,
-    published: true,
+    published: false,
     enrolledDemoCount: 0,
   },
   {
@@ -279,7 +303,7 @@ const DEFAULT_PROGRAMS: AdminProgram[] = [
     description:
       'Structured entry coaching establishing stance balance, bowling rhythm, safe catching, and match awareness.',
     imagePath: lanesImg,
-    published: true,
+    published: false,
     enrolledDemoCount: 0,
   },
   {
@@ -290,7 +314,7 @@ const DEFAULT_PROGRAMS: AdminProgram[] = [
     description:
       'High-tempo scenario sessions focused on league match execution, death-over plans, and pressure decision-making.',
     imagePath: HERO_STADIUM_VISUAL,
-    published: true,
+    published: false,
     enrolledDemoCount: 0,
   },
   {
@@ -301,7 +325,7 @@ const DEFAULT_PROGRAMS: AdminProgram[] = [
     description:
       'Individual diagnostic sessions tailored around a single player’s technical batting, bowling, or keeping goals.',
     imagePath: battingImg,
-    published: true,
+    published: false,
     enrolledDemoCount: 0,
   },
 ];
@@ -314,8 +338,8 @@ const DEFAULT_GALLERY: AdminMediaItem[] = [
     category: 'Match Highlights',
     caption: 'Evening floodlit tape ball batting execution under stadium lights.',
     assetPath: HERO_STADIUM_VISUAL,
-    published: true,
-    uploadedLabel: 'Academy Visual',
+    published: false,
+    uploadedLabel: 'Sample Visual',
   },
   {
     id: 'med-hero',
@@ -324,8 +348,8 @@ const DEFAULT_GALLERY: AdminMediaItem[] = [
     category: 'Campus & Ground',
     caption: 'Evening floodlit tape ball practice environment.',
     assetPath: heroImg,
-    published: true,
-    uploadedLabel: 'Academy Visual',
+    published: false,
+    uploadedLabel: 'Sample Visual',
   },
   {
     id: 'med-lanes',
@@ -334,8 +358,8 @@ const DEFAULT_GALLERY: AdminMediaItem[] = [
     category: 'Training Drills',
     caption: 'Structured training lanes with agility ladder and boundary cones.',
     assetPath: lanesImg,
-    published: true,
-    uploadedLabel: 'Academy Visual',
+    published: false,
+    uploadedLabel: 'Sample Visual',
   },
   {
     id: 'med-batting',
@@ -344,8 +368,8 @@ const DEFAULT_GALLERY: AdminMediaItem[] = [
     category: 'Training Drills',
     caption: 'Focused shot execution and balance drills under floodlights.',
     assetPath: battingImg,
-    published: true,
-    uploadedLabel: 'Academy Visual',
+    published: false,
+    uploadedLabel: 'Sample Visual',
   },
   {
     id: 'med-bowling',
@@ -354,8 +378,8 @@ const DEFAULT_GALLERY: AdminMediaItem[] = [
     category: 'Bowling Clinic',
     caption: 'Release discipline and target-zone bowling practice.',
     assetPath: paceImg,
-    published: true,
-    uploadedLabel: 'Academy Visual',
+    published: false,
+    uploadedLabel: 'Sample Visual',
   },
   {
     id: 'med-fielding',
@@ -364,8 +388,8 @@ const DEFAULT_GALLERY: AdminMediaItem[] = [
     category: 'Training Drills',
     caption: 'Short, fast, long/high catching, and ground-fielding drills.',
     assetPath: fieldingImg,
-    published: true,
-    uploadedLabel: 'Academy Visual',
+    published: false,
+    uploadedLabel: 'Sample Visual',
   },
 ];
 
@@ -400,7 +424,7 @@ const DEFAULT_WEBSITE_SECTIONS: AdminWebsiteContentSection[] = [
     headline: 'Core Training Areas',
     subheadline: 'Fitness, Tape Ball Batting, Tape Ball Bowling & Fielding',
     ctaLabel: 'View All Programs',
-    bodyNotes: 'Displays the four confirmed training areas on the homepage and full tracks on /programs.',
+    bodyNotes: 'Displays the four confirmed training areas on the homepage and /programs.',
     lastUpdatedLabel: 'Published',
     visible: true,
     published: true,
@@ -419,10 +443,10 @@ const DEFAULT_WEBSITE_SECTIONS: AdminWebsiteContentSection[] = [
   {
     id: 'matches',
     label: 'Matches & Results',
-    headline: 'Tape Ball Leagues & Single-Wicket Events',
-    subheadline: 'Scheduled academy fixtures, match results, and tournament events',
-    ctaLabel: 'Matches & Events',
-    bodyNotes: 'Controls fixtures and match result cards on the homepage and /matches.',
+    headline: 'Matches & Results',
+    subheadline: 'Leagues, tournaments, single-wicket competitions, and team matches',
+    ctaLabel: 'Matches & Results',
+    bodyNotes: 'Controls verified published fixtures and match results on the homepage and /matches.',
     lastUpdatedLabel: 'Published',
     visible: true,
     published: true,
@@ -496,6 +520,7 @@ const DEFAULT_WEBSITE_SECTIONS: AdminWebsiteContentSection[] = [
 ];
 
 const DEFAULT_STATE: AcademyPersistedState = {
+  contentCleanupVersion: CURRENT_CONTENT_CLEANUP_VERSION,
   siteSettings: DEFAULT_SITE_SETTINGS,
   coaches: [],
   programs: DEFAULT_PROGRAMS,
@@ -519,7 +544,25 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
     return DEFAULT_STATE;
   }
 
+  const needsContentCleanup = raw.contentCleanupVersion !== CURRENT_CONTENT_CLEANUP_VERSION;
+
+  const rawPrograms =
+    Array.isArray(raw.programs) && raw.programs.length > 0 ? raw.programs : DEFAULT_STATE.programs;
+  const normalizedPrograms = needsContentCleanup
+    ? rawPrograms.map((prog) =>
+        UNCONFIRMED_DEFAULT_PROGRAM_IDS.has(prog.id) ? { ...prog, published: false } : prog,
+      )
+    : rawPrograms;
+
+  const rawGallery = Array.isArray(raw.gallery) ? raw.gallery : DEFAULT_STATE.gallery;
+  const normalizedGallery = needsContentCleanup
+    ? rawGallery.map((item) =>
+        SEEDED_DEFAULT_GALLERY_IDS.has(item.id) ? { ...item, published: false } : item,
+      )
+    : rawGallery;
+
   return {
+    contentCleanupVersion: CURRENT_CONTENT_CLEANUP_VERSION,
     siteSettings: {
       ...DEFAULT_SITE_SETTINGS,
       ...(raw.siteSettings ?? {}),
@@ -551,12 +594,12 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
       },
     },
     coaches: Array.isArray(raw.coaches) ? raw.coaches : DEFAULT_STATE.coaches,
-    programs: Array.isArray(raw.programs) && raw.programs.length > 0 ? raw.programs : DEFAULT_STATE.programs,
+    programs: normalizedPrograms,
     batches: Array.isArray(raw.batches) ? raw.batches : DEFAULT_STATE.batches,
     schedules: Array.isArray(raw.schedules) ? raw.schedules : DEFAULT_STATE.schedules,
     matches: Array.isArray(raw.matches) ? raw.matches : DEFAULT_STATE.matches,
     achievements: Array.isArray(raw.achievements) ? raw.achievements : DEFAULT_STATE.achievements,
-    gallery: Array.isArray(raw.gallery) ? raw.gallery : DEFAULT_STATE.gallery,
+    gallery: normalizedGallery,
     testimonials: Array.isArray(raw.testimonials) ? raw.testimonials : DEFAULT_STATE.testimonials,
     blogPosts: Array.isArray(raw.blogPosts) ? raw.blogPosts : DEFAULT_STATE.blogPosts,
     students: Array.isArray(raw.students) ? raw.students : DEFAULT_STATE.students,

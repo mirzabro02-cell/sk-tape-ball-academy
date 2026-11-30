@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Activity, Crosshair, Target, Zap } from 'lucide-react';
+import { Activity, Crosshair, Target, Trophy, Zap } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import lanesImg from '@/src/assets/images/academy_training_lanes_1795439225599.jpg';
 import battingImg from '@/src/assets/images/drill_power_batting_1795439224792.jpg';
 import paceImg from '@/src/assets/images/drill_pace_bowling_1795439224452.jpg';
 import fieldingImg from '@/src/assets/images/drill_fielding_agility_1795439226739.jpg';
-import { useAcademyState } from '@/src/context/AcademyStateContext';
+import { CONFIRMED_PROGRAM_IDS, useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 import { sanitizeConfirmedText } from '@/src/utils/validation';
@@ -91,7 +91,7 @@ export function ProgramsPage() {
 
   const academyName = sanitizeConfirmedText(siteSettings.academyName) || 'SK Tape Ball Academy';
 
-  const visiblePrograms = CONFIRMED_PROGRAMS.filter((item) => {
+  const coreVisiblePrograms = CONFIRMED_PROGRAMS.filter((item) => {
     const cmsRecord = state.programs.find((p) => p.id === item.id);
     return cmsRecord ? cmsRecord.published !== false : true;
   }).map((item) => {
@@ -118,6 +118,22 @@ export function ProgramsPage() {
       imageTransform: cmsRecord?.imageTransform,
     };
   });
+
+  const adminPublishedExtraPrograms = state.programs
+    .filter((p) => !CONFIRMED_PROGRAM_IDS.has(p.id) && p.published === true)
+    .map((p, idx) => ({
+      id: p.id,
+      code: p.code || String(coreVisiblePrograms.length + idx + 1).padStart(2, '0'),
+      title: sanitizeConfirmedText(p.title),
+      description: sanitizeConfirmedText(p.description),
+      imageSrc: p.imagePath?.trim() || lanesImg,
+      imageAlt: sanitizeConfirmedText(p.title) || 'Academy training program',
+      imageTransform: p.imageTransform,
+      icon: Trophy,
+    }))
+    .filter((p) => Boolean(p.title));
+
+  const visiblePrograms = [...coreVisiblePrograms, ...adminPublishedExtraPrograms];
 
   return (
     <div>
@@ -178,7 +194,7 @@ export function ProgramsPage() {
         </PageContainer>
       </section>
 
-      {/* Four Confirmed Program Cards: 4 cols desktop, 2 cols tablet, 1 col mobile */}
+      {/* Confirmed Program Cards: 4 cols desktop, 2 cols tablet, 1 col mobile */}
       {visiblePrograms.length > 0 && (
         <PageContainer className="mt-10 sm:mt-14">
           <section aria-label="Core Training Areas">

@@ -64,7 +64,7 @@ export const ADMISSIONS_PAGE_CONTENT = {
     {
       question: 'Do beginners need prior tournament experience to apply?',
       answer:
-        'No. Our Beginner Foundation Program is built specifically for newcomers developing batting stance, bowling rhythm, and catching confidence from scratch.',
+        'No. Share your previous cricket experience on the registration form so coaches can assess your strengths and areas for improvement and recommend suitable practice drills.',
     },
     {
       question: 'How can I check my submitted registration status?',
@@ -74,10 +74,17 @@ export const ADMISSIONS_PAGE_CONTENT = {
   ],
 } as const;
 
+const CONFIRMED_PROGRAM_SLUGS = new Set([
+  'fitness-agility',
+  'batting',
+  'fast-bowling',
+  'fielding',
+]);
+
 export const PROGRAM_SELECT_OPTIONS: SelectOption[] = [
   { label: 'Select a training program', value: '' },
-  ...TRAINING_PROGRAMS_DATA.map((p) => ({
-    label: `${p.title} (${p.category})`,
+  ...TRAINING_PROGRAMS_DATA.filter((p) => CONFIRMED_PROGRAM_SLUGS.has(p.slug)).map((p) => ({
+    label: p.title,
     value: p.slug,
   })),
 ];
@@ -127,7 +134,7 @@ export const FEES_PAGE_CONTENT = {
     {
       title: 'Transparent Program Placement',
       detail:
-        'Fee details for group tracks, advanced competitive squads, and 1-on-1 personal coaching are shared clearly by academy administration upon review.',
+        'Fee details for academy training programs are shared clearly by academy administration upon review.',
     },
     {
       title: 'Refund & Schedule Terms',
@@ -202,14 +209,14 @@ export const FAQS_DATA: FaqEntry[] = [
     category: 'Training FAQs',
     question: 'What training areas are covered at the academy?',
     answer:
-      'Training covers Athletic Fitness (~200 exercises), Tape Ball Batting (strengths/weaknesses assessment plus 20–25 drill methods per shot), Tape Ball Bowling (speed, accuracy, line & length), Fielding (short, fast, long/high catches, ground fielding), Wicket Keeping, Spin Bowling, and 1-on-1 Personal Coaching.',
+      'Training covers four core areas: Fitness (~200 exercises), Tape Ball Batting (strengths/weaknesses assessment plus 20–25 drill methods per shot), Tape Ball Bowling (speed, accuracy, line & length), and Fielding (short, fast, long/high catches, and ground fielding).',
   },
   {
     id: 'trn-2',
     category: 'Training FAQs',
     question: 'Does the academy organize competitive matches or tournaments?',
     answer:
-      'Yes. SK Tape Ball Academy organizes tape-ball leagues and single-wicket events so athletes gain real match-pressure experience.',
+      'Yes. SK Tape Ball Academy organizes tape-ball leagues, tournaments, single-wicket competitions, and team matches so athletes gain match experience.',
   },
   {
     id: 'trn-3',

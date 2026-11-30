@@ -1,7 +1,7 @@
 import { ArrowLeft, CheckCircle2, Target, Users } from 'lucide-react';
 import { useParams } from 'react-router-dom';
-import { useAcademyState } from '@/src/context/AcademyStateContext';
-import { TRAINING_PROGRAMS_DATA } from '@/src/data/academyInfo';
+import { CONFIRMED_PROGRAM_IDS, useAcademyState } from '@/src/context/AcademyStateContext';
+import { TRAINING_PROGRAMS_DATA, type TrainingProgramDetail } from '@/src/data/academyInfo';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { ProgramCard } from '@/src/components/academy/ProgramCard';
 import { RevealSection } from '@/src/components/motion/MotionPrimitives';
@@ -12,10 +12,59 @@ import { MediaImage } from '@/src/components/ui/MediaImage';
 import { PageHero } from '@/src/components/ui/PageHero';
 import { SectionHeader } from '@/src/components/ui/SectionHeader';
 
+const SLUG_TO_PROGRAM_ID: Record<string, string> = {
+  'fitness-agility': 'prog-fitness',
+  batting: 'prog-batting',
+  'fast-bowling': 'prog-bowling',
+  fielding: 'prog-fielding',
+  'wicket-keeping': 'prog-keeping',
+  'spin-bowling': 'prog-spin',
+  beginner: 'prog-beginner',
+  advanced: 'prog-advanced',
+  'personal-coaching': 'prog-personal',
+};
+
 export function ProgramDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const { state } = useAcademyState();
-  const program = TRAINING_PROGRAMS_DATA.find((item) => item.slug === slug);
+
+  function isProgramSlugPublished(candidateSlug: string): boolean {
+    const mappedId = SLUG_TO_PROGRAM_ID[candidateSlug];
+    if (!mappedId) return false;
+    const cmsRecord = state.programs.find((p) => p.id === mappedId);
+    if (cmsRecord) {
+      return cmsRecord.published !== false;
+    }
+    return CONFIRMED_PROGRAM_IDS.has(mappedId);
+  }
+
+  const staticProgram = TRAINING_PROGRAMS_DATA.find((item) => item.slug === slug);
+  const customAdminProgram = !staticProgram
+    ? state.programs.find((p) => p.id === slug && p.published === true)
+    : undefined;
+
+  const program: TrainingProgramDetail | undefined = staticProgram
+    ? isProgramSlugPublished(staticProgram.slug)
+      ? staticProgram
+      : undefined
+    : customAdminProgram
+      ? {
+          slug: customAdminProgram.id,
+          code: customAdminProgram.code,
+          title: customAdminProgram.title,
+          category: customAdminProgram.category,
+          focusLabel: customAdminProgram.category,
+          shortDescription: customAdminProgram.description,
+          introduction: customAdminProgram.description,
+          skillsCovered: [],
+          trainingObjectives: [],
+          suitablePlayers: [],
+          trainingApproach: [],
+          relatedSlugs: [],
+          scheduleAndFeeNote:
+            'Submit a Registration Application for batch placement details in Sabzazar, Lahore.',
+        }
+      : undefined;
 
   useDocumentTitle(program ? program.title : 'Program Not Found');
 
@@ -29,7 +78,7 @@ export function ProgramDetailPage() {
           Requested Training Program Unavailable
         </h1>
         <p className="text-sm text-[#475569] dark:text-[#B4C4DC]">
-          The program path you entered does not match an active curriculum track. Return to the programs directory to view all nine training tracks.
+          The program path you entered does not match an active training track. Return to the programs directory to view active training programs.
         </p>
         <div className="pt-2 flex justify-center">
           <Button to="/programs" variant="primary">
@@ -41,15 +90,22 @@ export function ProgramDetailPage() {
     );
   }
 
+  const mappedId = SLUG_TO_PROGRAM_ID[program.slug] ?? program.slug;
   const managedProgram = state.programs.find(
     (p) =>
+      p.id === mappedId ||
       p.code === program.code ||
       p.title.trim().toLowerCase() === program.title.trim().toLowerCase(),
   );
 
-  const relatedPrograms = TRAINING_PROGRAMS_DATA.filter((item) =>
-    program.relatedSlugs.includes(item.slug),
+  const relatedPrograms = TRAINING_PROGRAMS_DATA.filter(
+    (item) => program.relatedSlugs.includes(item.slug) && isProgramSlugPublished(item.slug),
   );
+
+  const hasDetailLists =
+    program.skillsCovered.length > 0 || program.trainingObjectives.length > 0;
+  const hasApproachLists =
+    program.suitablePlayers.length > 0 || program.trainingApproach.length > 0;
 
   return (
     <div className="space-y-14 sm:space-y-16">
@@ -90,7 +146,7 @@ export function ProgramDetailPage() {
               </div>
             )}
             <div className="p-5 sm:p-6 space-y-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#D5A52B]">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#D5A83C]">
                 Track Focus
               </p>
               <p className="text-sm font-semibold text-white">{program.focusLabel}</p>
@@ -103,101 +159,114 @@ export function ProgramDetailPage() {
         }
       />
 
-      {/* Skills Covered & Training Objectives */}
-      <RevealSection>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Card padding="lg" className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-5 w-5 text-[#D5A52B]" aria-hidden="true" />
-              <h2 className="text-xl font-bold text-[#07152C] dark:text-white">Skills Covered</h2>
-            </div>
-            <ul className="space-y-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
-              {program.skillsCovered.map((skill) => (
-                <li
-                  key={skill}
-                  className="flex items-start gap-2.5 text-sm text-[#475569] dark:text-[#B4C4DC]"
-                >
-                  <span
-                    className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#07152C] dark:bg-[#D5A52B]"
-                    aria-hidden="true"
-                  />
-                  <span>{skill}</span>
-                </li>
-              ))}
-            </ul>
-          </Card>
+      {hasDetailLists && (
+        <RevealSection>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {program.skillsCovered.length > 0 && (
+              <Card padding="lg" className="space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <CheckCircle2 className="h-5 w-5 text-[#D5A52B]" aria-hidden="true" />
+                  <h2 className="text-xl font-bold text-[#07152C] dark:text-white">
+                    Skills Covered
+                  </h2>
+                </div>
+                <ul className="space-y-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  {program.skillsCovered.map((skill) => (
+                    <li
+                      key={skill}
+                      className="flex items-start gap-2.5 text-sm text-[#475569] dark:text-[#B4C4DC]"
+                    >
+                      <span
+                        className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#07152C] dark:bg-[#D5A52B]"
+                        aria-hidden="true"
+                      />
+                      <span>{skill}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
 
-          <Card padding="lg" className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <Target className="h-5 w-5 text-[#C8202B] dark:text-[#D5A52B]" aria-hidden="true" />
-              <h2 className="text-xl font-bold text-[#07152C] dark:text-white">
-                Training Objectives
-              </h2>
-            </div>
-            <ul className="space-y-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
-              {program.trainingObjectives.map((objective) => (
-                <li
-                  key={objective}
-                  className="flex items-start gap-2.5 text-sm text-[#475569] dark:text-[#B4C4DC]"
-                >
-                  <span
-                    className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#C8202B] dark:bg-[#D5A52B]"
-                    aria-hidden="true"
-                  />
-                  <span>{objective}</span>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </div>
-      </RevealSection>
+            {program.trainingObjectives.length > 0 && (
+              <Card padding="lg" className="space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <Target className="h-5 w-5 text-[#C8202B] dark:text-[#D5A52B]" aria-hidden="true" />
+                  <h2 className="text-xl font-bold text-[#07152C] dark:text-white">
+                    Training Objectives
+                  </h2>
+                </div>
+                <ul className="space-y-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  {program.trainingObjectives.map((objective) => (
+                    <li
+                      key={objective}
+                      className="flex items-start gap-2.5 text-sm text-[#475569] dark:text-[#B4C4DC]"
+                    >
+                      <span
+                        className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#C8202B] dark:bg-[#D5A52B]"
+                        aria-hidden="true"
+                      />
+                      <span>{objective}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+          </div>
+        </RevealSection>
+      )}
 
-      {/* Suitable Players & Training Approach */}
-      <RevealSection>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Card tone="muted" padding="lg" className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <Users className="h-5 w-5 text-[#07152C] dark:text-[#D5A52B]" aria-hidden="true" />
-              <h2 className="text-xl font-bold text-[#07152C] dark:text-white">
-                Suitable Players
-              </h2>
-            </div>
-            <ul className="space-y-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
-              {program.suitablePlayers.map((audience) => (
-                <li
-                  key={audience}
-                  className="flex items-start gap-2.5 text-sm text-[#07152C] dark:text-[#E2E8F0]"
-                >
-                  <span
-                    className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#D5A52B]"
-                    aria-hidden="true"
-                  />
-                  <span>{audience}</span>
-                </li>
-              ))}
-            </ul>
-          </Card>
+      {hasApproachLists && (
+        <RevealSection>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {program.suitablePlayers.length > 0 && (
+              <Card tone="muted" padding="lg" className="space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <Users className="h-5 w-5 text-[#07152C] dark:text-[#D5A52B]" aria-hidden="true" />
+                  <h2 className="text-xl font-bold text-[#07152C] dark:text-white">
+                    Suitable Players
+                  </h2>
+                </div>
+                <ul className="space-y-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  {program.suitablePlayers.map((audience) => (
+                    <li
+                      key={audience}
+                      className="flex items-start gap-2.5 text-sm text-[#07152C] dark:text-[#E2E8F0]"
+                    >
+                      <span
+                        className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#D5A52B]"
+                        aria-hidden="true"
+                      />
+                      <span>{audience}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
 
-          <Card padding="lg" className="space-y-4">
-            <h2 className="text-xl font-bold text-[#07152C] dark:text-white">Training Approach</h2>
-            <ol className="space-y-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
-              {program.trainingApproach.map((step, idx) => (
-                <li
-                  key={step}
-                  className="flex items-start gap-3 text-sm text-[#475569] dark:text-[#B4C4DC]"
-                >
-                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] bg-[#07152C] text-xs font-bold text-[#D5A52B] dark:bg-[#162B4D]">
-                    {idx + 1}
-                  </span>
-                  <span className="pt-0.5">{step}</span>
-                </li>
-              ))}
-            </ol>
-          </Card>
-        </div>
-      </RevealSection>
+            {program.trainingApproach.length > 0 && (
+              <Card padding="lg" className="space-y-4">
+                <h2 className="text-xl font-bold text-[#07152C] dark:text-white">
+                  Training Approach
+                </h2>
+                <ol className="space-y-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+                  {program.trainingApproach.map((step, idx) => (
+                    <li
+                      key={step}
+                      className="flex items-start gap-3 text-sm text-[#475569] dark:text-[#B4C4DC]"
+                    >
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] bg-[#07152C] text-xs font-bold text-[#D5A52B] dark:bg-[#162B4D]">
+                        {idx + 1}
+                      </span>
+                      <span className="pt-0.5">{step}</span>
+                    </li>
+                  ))}
+                </ol>
+              </Card>
+            )}
+          </div>
+        </RevealSection>
+      )}
 
-      {/* Related Programs */}
       {relatedPrograms.length > 0 && (
         <RevealSection>
           <section aria-labelledby="related-programs-heading" className="space-y-6">
@@ -205,7 +274,7 @@ export function ProgramDetailPage() {
               id="related-programs-heading"
               kicker="Continue Exploring"
               title="Related Training Programs"
-              description="Complementary disciplines and progression tracks within SK Tape Ball Academy."
+              description="Complementary disciplines within SK Tape Ball Academy."
             />
             <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
               {relatedPrograms.map((related) => (
