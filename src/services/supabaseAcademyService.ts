@@ -12,6 +12,7 @@ import type {
   AdminPaymentHistoryItem,
   AdminStudent,
   AdmissionDecisionStatus,
+  FeePackageStatus,
   FeePaymentStatus,
   MatchRecordStatus,
   StudentStatus,
@@ -65,6 +66,8 @@ export interface RepositoryActionResult<T = void> {
   data?: T;
   error?: string;
   schemaMissingHint?: boolean;
+  permissionDenied?: boolean;
+  suggestedSql?: string;
   localOnly?: boolean;
 }
 
@@ -121,6 +124,180 @@ function isSchemaColumnOrTableError(message: string): boolean {
     lower.includes('pgrst204') ||
     lower.includes('pgrst205')
   );
+}
+
+function isPermissionOrRlsError(
+  error: { code?: string | null; message?: string | null } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const code = (error.code ?? '').toUpperCase();
+  const msg = (error.message ?? '').toLowerCase();
+  return (
+    code === '42501' ||
+    code === 'PGRST301' ||
+    msg.includes('permission denied') ||
+    msg.includes('row-level security') ||
+    msg.includes('violates row-level security') ||
+    msg.includes('insufficient_privilege')
+  );
+}
+
+function getMinimumFeeRecordDeleteSql(tableMissing: boolean): string {
+  if (tableMissing) {
+    return [
+      'CREATE TABLE IF NOT EXISTS public.fee_records (',
+      '  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),',
+      '  invoice_code TEXT,',
+      '  student_name TEXT NOT NULL,',
+      '  program TEXT,',
+      '  package_name TEXT,',
+      '  amount_label TEXT,',
+      '  due_date_label TEXT,',
+      "  status TEXT CHECK (status IS NULL OR status IN ('Paid', 'Pending', 'Overdue')),",
+      '  last_payment_note TEXT,',
+      '  created_at TIMESTAMPTZ',
+      ');',
+      '',
+      'ALTER TABLE public.fee_records ENABLE ROW LEVEL SECURITY;',
+      'REVOKE ALL ON TABLE public.fee_records FROM PUBLIC, anon, authenticated;',
+      'GRANT SELECT, DELETE ON TABLE public.fee_records TO authenticated;',
+      '',
+      'CREATE POLICY fee_records_admin_select ON public.fee_records',
+      '  FOR SELECT TO authenticated',
+      "  USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));",
+      '',
+      'CREATE POLICY fee_records_admin_delete ON public.fee_records',
+      '  FOR DELETE TO authenticated',
+      "  USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));",
+    ].join('\n');
+  }
+
+  return [
+    'ALTER TABLE public.fee_records ENABLE ROW LEVEL SECURITY;',
+    'GRANT SELECT, DELETE ON TABLE public.fee_records TO authenticated;',
+    '',
+    'DO $$',
+    'BEGIN',
+    '  IF NOT EXISTS (',
+    '    SELECT 1 FROM pg_catalog.pg_policies',
+    "    WHERE schemaname = 'public' AND tablename = 'fee_records' AND policyname = 'fee_records_admin_select'",
+    '  ) THEN',
+    '    CREATE POLICY fee_records_admin_select ON public.fee_records',
+    '      FOR SELECT TO authenticated',
+    "      USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));",
+    '  END IF;',
+    '',
+    '  IF NOT EXISTS (',
+    '    SELECT 1 FROM pg_catalog.pg_policies',
+    "    WHERE schemaname = 'public' AND tablename = 'fee_records' AND policyname = 'fee_records_admin_delete'",
+    '  ) THEN',
+    '    CREATE POLICY fee_records_admin_delete ON public.fee_records',
+    '      FOR DELETE TO authenticated',
+    "      USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));",
+    '  END IF;',
+    'END $$;',
+  ].join('\n');
+}
+
+function getMinimumPaymentClearSql(tableMissing: boolean): string {
+  if (tableMissing) {
+    return [
+      'CREATE TABLE IF NOT EXISTS public.payments (',
+      '  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),',
+      '  invoice_code TEXT,',
+      '  student_name TEXT NOT NULL,',
+      '  amount_label TEXT,',
+      '  method_label TEXT,',
+      '  recorded_at TIMESTAMPTZ,',
+      '  notes TEXT',
+      ');',
+      '',
+      'ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;',
+      'REVOKE ALL ON TABLE public.payments FROM PUBLIC, anon, authenticated;',
+      'GRANT SELECT, DELETE ON TABLE public.payments TO authenticated;',
+      '',
+      'CREATE POLICY payments_admin_select ON public.payments',
+      '  FOR SELECT TO authenticated',
+      "  USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));",
+      '',
+      'CREATE POLICY payments_admin_delete ON public.payments',
+      '  FOR DELETE TO authenticated',
+      "  USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));",
+    ].join('\n');
+  }
+
+  return [
+    'ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;',
+    'GRANT SELECT, DELETE ON TABLE public.payments TO authenticated;',
+    '',
+    'DO $$',
+    'BEGIN',
+    '  IF NOT EXISTS (',
+    '    SELECT 1 FROM pg_catalog.pg_policies',
+    "    WHERE schemaname = 'public' AND tablename = 'payments' AND policyname = 'payments_admin_select'",
+    '  ) THEN',
+    '    CREATE POLICY payments_admin_select ON public.payments',
+    '      FOR SELECT TO authenticated',
+    "      USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));",
+    '  END IF;',
+    '',
+    '  IF NOT EXISTS (',
+    '    SELECT 1 FROM pg_catalog.pg_policies',
+    "    WHERE schemaname = 'public' AND tablename = 'payments' AND policyname = 'payments_admin_delete'",
+    '  ) THEN',
+    '    CREATE POLICY payments_admin_delete ON public.payments',
+    '      FOR DELETE TO authenticated',
+    "      USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));",
+    '  END IF;',
+    'END $$;',
+  ].join('\n');
+}
+
+function getMinimumSiteSettingsWriteSql(tableMissing: boolean): string {
+  if (tableMissing) {
+    return [
+      'CREATE TABLE IF NOT EXISTS public.site_settings (',
+      "  id TEXT PRIMARY KEY DEFAULT 'default',",
+      "  settings JSONB NOT NULL DEFAULT '{}'::jsonb,",
+      '  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()',
+      ');',
+      '',
+      'ALTER TABLE public.site_settings ENABLE ROW LEVEL SECURITY;',
+      'GRANT SELECT, INSERT, UPDATE ON TABLE public.site_settings TO authenticated;',
+      '',
+      'CREATE POLICY site_settings_admin_write ON public.site_settings',
+      '  FOR ALL TO authenticated',
+      "  USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'))",
+      "  WITH CHECK (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));",
+    ].join('\n');
+  }
+
+  return [
+    'ALTER TABLE public.site_settings ENABLE ROW LEVEL SECURITY;',
+    'GRANT SELECT, INSERT, UPDATE ON TABLE public.site_settings TO authenticated;',
+    '',
+    'DO $$',
+    'BEGIN',
+    '  IF NOT EXISTS (',
+    '    SELECT 1 FROM pg_catalog.pg_policies',
+    "    WHERE schemaname = 'public' AND tablename = 'site_settings' AND policyname = 'site_settings_admin_write'",
+    '  ) THEN',
+    '    CREATE POLICY site_settings_admin_write ON public.site_settings',
+    '      FOR ALL TO authenticated',
+    "      USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'))",
+    "      WITH CHECK (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));",
+    '  END IF;',
+    'END $$;',
+  ].join('\n');
+}
+
+function getMinimumAdminProfileSql(userId: string): string {
+  return [
+    `-- Grant admin role in public.profiles for verified user ${userId}`,
+    `INSERT INTO public.profiles (id, role)`,
+    `VALUES ('${userId}', 'admin')`,
+    `ON CONFLICT (id) DO UPDATE SET role = 'admin';`,
+  ].join('\n');
 }
 
 const UUID_REGEX =
@@ -223,8 +400,11 @@ function formatOptionalDate(iso: unknown): string {
 }
 
 function mapFeePackageRow(row: Record<string, unknown>, index: number): AdminFeePackage {
-  const rawStatus = String(row.status ?? 'Draft');
+  const rawStatus = typeof row.status === 'string' ? row.status.trim() : '';
+  const status: FeePackageStatus | null =
+    rawStatus === 'Active' || rawStatus === 'Draft' ? rawStatus : null;
   const rawName = typeof row.name === 'string' ? row.name.trim() : '';
+  const rawCreated = row.created_at ?? row.createdAt ?? row.createdLabel ?? row.created_label;
   return {
     id: String(row.id ?? `pkg-${index}`),
     name: rawName || 'To be confirmed',
@@ -246,17 +426,19 @@ function mapFeePackageRow(row: Record<string, unknown>, index: number): AdminFee
         : typeof row.amount_placeholder === 'string'
           ? row.amount_placeholder
           : '',
-    status: rawStatus === 'Active' ? 'Active' : 'Draft',
+    status,
+    createdLabel: formatOptionalDate(rawCreated),
   };
 }
 
 function mapFeeRecordRow(row: Record<string, unknown>, index: number): AdminFeeRecord {
-  const rawStatus = String(row.status ?? 'Pending');
+  const rawStatus = typeof row.status === 'string' ? row.status.trim() : '';
   const validStatuses: FeePaymentStatus[] = ['Paid', 'Pending', 'Overdue'];
-  const status: FeePaymentStatus = validStatuses.includes(rawStatus as FeePaymentStatus)
+  const status: FeePaymentStatus | null = validStatuses.includes(rawStatus as FeePaymentStatus)
     ? (rawStatus as FeePaymentStatus)
-    : 'Pending';
+    : null;
   const rawStudentName = typeof row.student_name === 'string' ? row.student_name.trim() : '';
+  const rawCreated = row.created_at ?? row.createdAt ?? row.createdLabel ?? row.created_label;
 
   return {
     id: String(row.id ?? `fee-${index}`),
@@ -273,6 +455,7 @@ function mapFeeRecordRow(row: Record<string, unknown>, index: number): AdminFeeR
     dueDateLabel: typeof row.due_date_label === 'string' ? row.due_date_label : '',
     status,
     lastPaymentNote: typeof row.last_payment_note === 'string' ? row.last_payment_note : '',
+    createdLabel: formatOptionalDate(rawCreated),
   };
 }
 
@@ -439,8 +622,14 @@ export async function fetchCoreSupabaseData(): Promise<
       rawSupabase.from('admissions').select('*').order('created_at', { ascending: false }),
       rawSupabase.from('batches').select('*').order('created_at', { ascending: false }),
       rawSupabase.from('matches').select('*').order('created_at', { ascending: false }),
-      rawSupabase.from('fee_packages').select('*').order('created_at', { ascending: false }),
-      rawSupabase.from('fee_records').select('*').order('created_at', { ascending: false }),
+      rawSupabase
+        .from('fee_packages')
+        .select('*')
+        .order('created_at', { ascending: false, nullsFirst: false }),
+      rawSupabase
+        .from('fee_records')
+        .select('*')
+        .order('created_at', { ascending: false, nullsFirst: false }),
       rawSupabase
         .from('payments')
         .select('*')
@@ -748,7 +937,8 @@ async function verifyAdminSupabaseClient(
     return {
       ok: false,
       error:
-        'Your authenticated administrator session is missing or expired. Sign in again on /sk-portal/login before saving student records.',
+        'Your authenticated administrator session is missing or expired. Sign in again on /sk-portal/login before managing academy records.',
+      permissionDenied: true,
     };
   }
 
@@ -768,10 +958,12 @@ async function verifyAdminSupabaseClient(
       details: profileError.details ?? null,
       hint: profileError.hint ?? null,
     });
+    const missing = isSchemaColumnOrTableError(profileError.message);
     return {
       ok: false,
       error: `Unable to verify administrator profile in public.profiles: ${profileError.message}`,
-      schemaMissingHint: isSchemaColumnOrTableError(profileError.message),
+      schemaMissingHint: missing,
+      permissionDenied: isPermissionOrRlsError(profileError),
     };
   }
 
@@ -787,7 +979,9 @@ async function verifyAdminSupabaseClient(
       ok: false,
       error: !profile
         ? 'Administrator profile missing: no matching row was found in public.profiles for the signed-in user.'
-        : 'Permission denied: your public.profiles row must have role = "admin" to manage student records.',
+        : 'Permission denied: your public.profiles row must have role = "admin" to perform this action.',
+      permissionDenied: true,
+      suggestedSql: getMinimumAdminProfileSql(user.id),
     };
   }
 
@@ -1262,12 +1456,19 @@ export async function upsertSupabaseFeePackage(
     program_scope: pkg.programScope.trim() || null,
     billing_cycle: pkg.billingCycle.trim() || null,
     amount_label: pkg.amountPlaceholder.trim() || null,
-    status: pkg.status,
+    status: pkg.status ?? null,
   };
 
   const query = cleanId
     ? authCheck.data.client.from('fee_packages').update(payload).eq('id', cleanId).select('*').single()
-    : authCheck.data.client.from('fee_packages').insert(payload).select('*').single();
+    : authCheck.data.client
+        .from('fee_packages')
+        .insert({
+          ...payload,
+          created_at: new Date().toISOString(),
+        })
+        .select('*')
+        .single();
 
   const { data, error } = await query;
   if (error || !data) {
@@ -1313,7 +1514,7 @@ export async function upsertSupabaseFeeRecord(
     package_name: record.packageName.trim() || null,
     amount_label: record.amountPlaceholder.trim() || null,
     due_date_label: record.dueDateLabel.trim() || null,
-    status: record.status,
+    status: record.status ?? null,
     last_payment_note: record.lastPaymentNote.trim() || null,
   };
 
@@ -1329,6 +1530,7 @@ export async function upsertSupabaseFeeRecord(
         .insert({
           student_name: record.studentName.trim() || 'To be confirmed',
           ...sharedFields,
+          created_at: new Date().toISOString(),
         })
         .select('*')
         .single();
@@ -1340,6 +1542,61 @@ export async function upsertSupabaseFeeRecord(
     return { ok: false, error: `fee_records: ${msg}`, schemaMissingHint: missing, tableMissing: missing };
   }
   return { ok: true, data: mapFeeRecordRow(data as Record<string, unknown>, 0) };
+}
+
+export async function deleteSupabaseFeeRecord(
+  id: string,
+): Promise<RepositoryActionResult & { tableMissing?: boolean }> {
+  const authCheck = await verifyAdminSupabaseClient('delete');
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+      permissionDenied: authCheck.permissionDenied,
+      suggestedSql: authCheck.suggestedSql,
+    };
+  }
+
+  const cleanId = normalizeNullableUuid(id);
+  if (!cleanId) {
+    return {
+      ok: false,
+      error: 'fee_records: Cannot delete record in Supabase because it does not have a valid UUID.',
+    };
+  }
+
+  const { data, error } = await authCheck.data.client
+    .from('fee_records')
+    .delete()
+    .eq('id', cleanId)
+    .select('id');
+
+  if (error) {
+    const missing = isSchemaColumnOrTableError(error.message);
+    const permissionDenied = isPermissionOrRlsError(error);
+    return {
+      ok: false,
+      error: `fee_records: ${error.message}`,
+      schemaMissingHint: missing,
+      tableMissing: missing,
+      permissionDenied,
+      suggestedSql:
+        missing || permissionDenied ? getMinimumFeeRecordDeleteSql(missing) : undefined,
+    };
+  }
+
+  if (!data || data.length === 0) {
+    return {
+      ok: false,
+      error:
+        'fee_records: Supabase confirmed 0 deleted rows. Either the record no longer exists or DELETE/SELECT RLS policies on public.fee_records prevented deletion.',
+      permissionDenied: true,
+      suggestedSql: getMinimumFeeRecordDeleteSql(false),
+    };
+  }
+
+  return { ok: true };
 }
 
 export async function insertSupabasePayment(
@@ -1369,6 +1626,69 @@ export async function insertSupabasePayment(
     return { ok: false, error: `payments: ${msg}`, schemaMissingHint: missing, tableMissing: missing };
   }
   return { ok: true, data: mapPaymentRow(data as Record<string, unknown>, 0) };
+}
+
+export async function clearSupabasePaymentHistory(): Promise<
+  RepositoryActionResult<{ deletedCount: number }> & { tableMissing?: boolean }
+> {
+  const authCheck = await verifyAdminSupabaseClient('delete');
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+      permissionDenied: authCheck.permissionDenied,
+      suggestedSql: authCheck.suggestedSql,
+    };
+  }
+
+  const { count: existingCount, error: countError } = await authCheck.data.client
+    .from('payments')
+    .select('id', { count: 'exact', head: true });
+
+  if (countError) {
+    const missing = isSchemaColumnOrTableError(countError.message);
+    const permissionDenied = isPermissionOrRlsError(countError);
+    return {
+      ok: false,
+      error: `payments: ${countError.message}`,
+      schemaMissingHint: missing,
+      tableMissing: missing,
+      permissionDenied,
+      suggestedSql: missing || permissionDenied ? getMinimumPaymentClearSql(missing) : undefined,
+    };
+  }
+
+  const { data, error } = await authCheck.data.client
+    .from('payments')
+    .delete()
+    .not('id', 'is', null)
+    .select('id');
+
+  if (error) {
+    const missing = isSchemaColumnOrTableError(error.message);
+    const permissionDenied = isPermissionOrRlsError(error);
+    return {
+      ok: false,
+      error: `payments: ${error.message}`,
+      schemaMissingHint: missing,
+      tableMissing: missing,
+      permissionDenied,
+      suggestedSql: missing || permissionDenied ? getMinimumPaymentClearSql(missing) : undefined,
+    };
+  }
+
+  const deletedCount = data?.length ?? 0;
+  if ((existingCount ?? 0) > 0 && deletedCount === 0) {
+    return {
+      ok: false,
+      error: `payments: Found ${existingCount} payment history rows in Supabase, but 0 rows were deleted. Check DELETE and SELECT RLS policies on public.payments.`,
+      permissionDenied: true,
+      suggestedSql: getMinimumPaymentClearSql(false),
+    };
+  }
+
+  return { ok: true, data: { deletedCount } };
 }
 
 export async function fetchSupabaseCmsSnapshot(): Promise<
@@ -1422,10 +1742,15 @@ export async function saveSupabaseCmsSnapshot(
   );
 
   if (error) {
+    const missing = isSchemaColumnOrTableError(error.message);
+    const permissionDenied = isPermissionOrRlsError(error);
     return {
       ok: false,
       error: `site_settings: ${error.message}`,
-      schemaMissingHint: isSchemaColumnOrTableError(error.message),
+      schemaMissingHint: missing,
+      permissionDenied,
+      suggestedSql:
+        missing || permissionDenied ? getMinimumSiteSettingsWriteSql(missing) : undefined,
     };
   }
 

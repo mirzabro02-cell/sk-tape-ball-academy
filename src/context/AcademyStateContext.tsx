@@ -13,8 +13,10 @@ import { ACADEMY_BRAND } from '@/src/data/brand';
 import { DEFAULT_LEGAL_DOCUMENTS } from '@/src/data/legalContent';
 import { isSupabaseConfigured, rawSupabase } from '@/src/services/supabaseClient';
 import {
+  clearSupabasePaymentHistory,
   deleteSupabaseBatch,
   deleteSupabaseFeePackage,
+  deleteSupabaseFeeRecord,
   deleteSupabaseMatch,
   deleteSupabaseStudent,
   fetchCoreSupabaseData,
@@ -1201,8 +1203,23 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
     blogPosts: Array.isArray(raw.blogPosts) ? raw.blogPosts : DEFAULT_STATE.blogPosts,
     students: Array.isArray(raw.students) ? raw.students : DEFAULT_STATE.students,
     applications: Array.isArray(raw.applications) ? raw.applications : DEFAULT_STATE.applications,
-    feePackages: Array.isArray(raw.feePackages) ? raw.feePackages : DEFAULT_STATE.feePackages,
-    feeRecords: Array.isArray(raw.feeRecords) ? raw.feeRecords : DEFAULT_STATE.feeRecords,
+    feePackages: Array.isArray(raw.feePackages)
+      ? raw.feePackages.map((pkg) => ({
+          ...pkg,
+          status: pkg.status === 'Active' || pkg.status === 'Draft' ? pkg.status : null,
+          createdLabel: typeof pkg.createdLabel === 'string' ? pkg.createdLabel : '',
+        }))
+      : DEFAULT_STATE.feePackages,
+    feeRecords: Array.isArray(raw.feeRecords)
+      ? raw.feeRecords.map((rec) => ({
+          ...rec,
+          status:
+            rec.status === 'Paid' || rec.status === 'Pending' || rec.status === 'Overdue'
+              ? rec.status
+              : null,
+          createdLabel: typeof rec.createdLabel === 'string' ? rec.createdLabel : '',
+        }))
+      : DEFAULT_STATE.feeRecords,
     paymentHistory: Array.isArray(raw.paymentHistory) ? raw.paymentHistory : DEFAULT_STATE.paymentHistory,
     attendanceLogs: Array.isArray(raw.attendanceLogs) ? raw.attendanceLogs : DEFAULT_STATE.attendanceLogs,
     websiteSections: mergedSections,
@@ -1352,12 +1369,14 @@ export interface AcademyStateContextValue {
     input: Omit<AdminFeeRecord, 'id'>,
     existingId?: string,
   ) => Promise<RepositoryActionResult<AdminFeeRecord>>;
+  removeFeeRecord: (id: string) => Promise<RepositoryActionResult>;
   logFeePayment: (
     recordId: string,
     amountPlaceholder: string,
     methodPlaceholder: string,
     notes: string,
   ) => Promise<RepositoryActionResult<{ record: AdminFeeRecord; payment: AdminPaymentHistoryItem }>>;
+  clearPaymentHistory: () => Promise<RepositoryActionResult<{ deletedCount: number }>>;
   updateSiteSettings: (updater: (prev: AcademySiteSettings) => AcademySiteSettings) => void;
   setCoaches: (updater: AdminCoach[] | ((prev: AdminCoach[]) => AdminCoach[])) => void;
   setPrograms: (updater: AdminProgram[] | ((prev: AdminProgram[]) => AdminProgram[])) => void;
@@ -1686,7 +1705,13 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
             ? `${res.error} — Ensure the public.site_settings table and admin RLS policy exist in Supabase.`
             : (res.error ?? 'Failed to save changes to Supabase.');
           setDbError(msg);
-          return { ok: false, error: msg, schemaMissingHint: res.schemaMissingHint };
+          return {
+            ok: false,
+            error: msg,
+            schemaMissingHint: res.schemaMissingHint,
+            permissionDenied: res.permissionDenied,
+            suggestedSql: res.suggestedSql,
+          };
         }
         commitState(nextState);
         setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
@@ -2121,7 +2146,21 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      const nextPkg: AdminFeePackage = { id: existingId || `pkg-${Date.now()}`, ...input };
+      const existingPkg = existingId
+        ? stateRef.current.feePackages.find((p) => p.id === existingId)
+        : undefined;
+      const defaultCreatedLabel = new Date().toLocaleDateString('en-PK', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+      const nextPkg: AdminFeePackage = {
+        id: existingId || `pkg-${Date.now()}`,
+        ...input,
+        createdLabel: existingId
+          ? (input.createdLabel ?? existingPkg?.createdLabel ?? '')
+          : (input.createdLabel ?? defaultCreatedLabel),
+      };
       const cmsRes = await persistCmsUpdate((prev) => ({
         ...prev,
         feePackages: existingId
@@ -2134,7 +2173,21 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       return { ok: true, data: nextPkg, localOnly: false };
     }
 
-    const localPkg: AdminFeePackage = { id: existingId || `pkg-${Date.now()}`, ...input };
+    const existingPkg = existingId
+      ? stateRef.current.feePackages.find((p) => p.id === existingId)
+      : undefined;
+    const defaultCreatedLabel = new Date().toLocaleDateString('en-PK', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const localPkg: AdminFeePackage = {
+      id: existingId || `pkg-${Date.now()}`,
+      ...input,
+      createdLabel: existingId
+        ? (input.createdLabel ?? existingPkg?.createdLabel ?? '')
+        : (input.createdLabel ?? defaultCreatedLabel),
+    };
     commitState((prev) => ({
       ...prev,
       feePackages: existingId
@@ -2207,7 +2260,21 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      const nextRec: AdminFeeRecord = { id: existingId || `fee-${Date.now()}`, ...input };
+      const existingRec = existingId
+        ? stateRef.current.feeRecords.find((r) => r.id === existingId)
+        : undefined;
+      const defaultCreatedLabel = new Date().toLocaleDateString('en-PK', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+      const nextRec: AdminFeeRecord = {
+        id: existingId || `fee-${Date.now()}`,
+        ...input,
+        createdLabel: existingId
+          ? (input.createdLabel ?? existingRec?.createdLabel ?? '')
+          : (input.createdLabel ?? defaultCreatedLabel),
+      };
       const cmsRes = await persistCmsUpdate((prev) => ({
         ...prev,
         feeRecords: existingId
@@ -2220,7 +2287,21 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       return { ok: true, data: nextRec, localOnly: false };
     }
 
-    const localRec: AdminFeeRecord = { id: existingId || `fee-${Date.now()}`, ...input };
+    const existingRec = existingId
+      ? stateRef.current.feeRecords.find((r) => r.id === existingId)
+      : undefined;
+    const defaultCreatedLabel = new Date().toLocaleDateString('en-PK', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const localRec: AdminFeeRecord = {
+      id: existingId || `fee-${Date.now()}`,
+      ...input,
+      createdLabel: existingId
+        ? (input.createdLabel ?? existingRec?.createdLabel ?? '')
+        : (input.createdLabel ?? defaultCreatedLabel),
+    };
     commitState((prev) => ({
       ...prev,
       feeRecords: existingId
@@ -2317,6 +2398,95 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       paymentHistory: [localPay, ...prev.paymentHistory],
     }));
     return { ok: true, data: { record: localRec, payment: localPay }, localOnly: true };
+  }
+
+  async function removeFeeRecord(id: string): Promise<RepositoryActionResult> {
+    if (isSupabaseConfigured) {
+      if (feeTablesAvailableRef.current !== false) {
+        const dbRes = await deleteSupabaseFeeRecord(id);
+        if (dbRes.ok) {
+          feeTablesAvailableRef.current = true;
+          const nextState = commitState((prev) => ({
+            ...prev,
+            feeRecords: prev.feeRecords.filter((r) => r.id !== id),
+          }));
+          void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+          setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+          return { ok: true, localOnly: false };
+        }
+        setDbError(dbRes.error ?? 'Failed to delete fee record.');
+        return {
+          ok: false,
+          error: dbRes.error,
+          schemaMissingHint: dbRes.schemaMissingHint,
+          permissionDenied: dbRes.permissionDenied,
+          suggestedSql: dbRes.suggestedSql,
+        };
+      }
+
+      return persistCmsUpdate((prev) => ({
+        ...prev,
+        feeRecords: prev.feeRecords.filter((r) => r.id !== id),
+      }));
+    }
+
+    commitState((prev) => ({
+      ...prev,
+      feeRecords: prev.feeRecords.filter((r) => r.id !== id),
+    }));
+    return { ok: true, localOnly: true };
+  }
+
+  async function clearPaymentHistory(): Promise<
+    RepositoryActionResult<{ deletedCount: number }>
+  > {
+    const countBefore = stateRef.current.paymentHistory.length;
+
+    if (isSupabaseConfigured) {
+      if (feeTablesAvailableRef.current !== false) {
+        const dbRes = await clearSupabasePaymentHistory();
+        if (dbRes.ok) {
+          feeTablesAvailableRef.current = true;
+          const deletedCount = dbRes.data?.deletedCount ?? countBefore;
+          const nextState = commitState((prev) => ({
+            ...prev,
+            paymentHistory: [],
+          }));
+          void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+          setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+          return { ok: true, data: { deletedCount }, localOnly: false };
+        }
+        setDbError(dbRes.error ?? 'Failed to clear payment history.');
+        return {
+          ok: false,
+          error: dbRes.error,
+          schemaMissingHint: dbRes.schemaMissingHint,
+          permissionDenied: dbRes.permissionDenied,
+          suggestedSql: dbRes.suggestedSql,
+        };
+      }
+
+      const cmsRes = await persistCmsUpdate((prev) => ({
+        ...prev,
+        paymentHistory: [],
+      }));
+      if (!cmsRes.ok) {
+        return {
+          ok: false,
+          error: cmsRes.error,
+          schemaMissingHint: cmsRes.schemaMissingHint,
+          permissionDenied: cmsRes.permissionDenied,
+          suggestedSql: cmsRes.suggestedSql,
+        };
+      }
+      return { ok: true, data: { deletedCount: countBefore }, localOnly: false };
+    }
+
+    commitState((prev) => ({
+      ...prev,
+      paymentHistory: [],
+    }));
+    return { ok: true, data: { deletedCount: countBefore }, localOnly: true };
   }
 
   async function reviewAdmission(
@@ -2439,7 +2609,9 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         saveFeePackage,
         removeFeePackage,
         saveFeeRecord,
+        removeFeeRecord,
         logFeePayment,
+        clearPaymentHistory,
         updateSiteSettings: (updater) => {
           commitState((prev) => {
             const nextSettings = updater(prev.siteSettings);

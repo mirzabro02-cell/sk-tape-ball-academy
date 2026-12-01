@@ -9,6 +9,7 @@ export type AdmissionDecisionStatus =
   | 'Approved'
   | 'Rejected'
   | 'More Information Required';
+export type FeePackageStatus = 'Active' | 'Draft';
 export type FeePaymentStatus = 'Paid' | 'Pending' | 'Overdue';
 export type AttendanceMark = 'Present' | 'Absent' | 'Late';
 export type MatchRecordStatus = 'Upcoming' | 'Completed' | 'Postponed';
@@ -133,7 +134,8 @@ export interface AdminFeePackage {
   programScope: string;
   billingCycle: string;
   amountPlaceholder: string;
-  status: 'Active' | 'Draft';
+  status: FeePackageStatus | null;
+  createdLabel?: string;
 }
 
 export interface AdminFeeRecord {
@@ -144,8 +146,9 @@ export interface AdminFeeRecord {
   packageName: string;
   amountPlaceholder: string;
   dueDateLabel: string;
-  status: FeePaymentStatus;
+  status: FeePaymentStatus | null;
   lastPaymentNote: string;
+  createdLabel?: string;
 }
 
 export interface AdminPaymentHistoryItem {

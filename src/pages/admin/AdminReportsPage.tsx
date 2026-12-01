@@ -70,7 +70,7 @@ export function AdminReportsPage() {
           f.studentName || 'To be confirmed',
           f.packageName || 'To be confirmed',
           f.amountPlaceholder || 'To be confirmed',
-          f.status,
+          f.status ?? 'To be confirmed',
         ]),
       ]);
     } else if (activeTab === 'matches') {

@@ -1,10 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { CreditCard, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Copy, CreditCard, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
+import { useAdminAuth } from '@/src/context/AdminAuthContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import type {
   AdminFeePackage,
   AdminFeeRecord,
+  FeePackageStatus,
   FeePaymentStatus,
 } from '@/src/types/admin';
 import { AdminDonutBreakdown } from '@/src/components/admin/AdminCharts';
@@ -33,14 +35,34 @@ const FEE_BADGE: Record<FeePaymentStatus, 'success' | 'warning' | 'danger'> = {
 export function AdminFeesPage() {
   useDocumentTitle('Fees Management');
   const { showToast } = useAdminToast();
-  const { state, saveFeePackage, removeFeePackage, saveFeeRecord, logFeePayment } =
-    useAcademyState();
+  const { isAuthenticated, isSupabaseMode, user } = useAdminAuth();
+  const isVerifiedAdmin =
+    isAuthenticated && (!isSupabaseMode || user?.authSource === 'supabase');
 
-  const [statusFilter, setStatusFilter] = useState<'All' | FeePaymentStatus>('All');
+  const {
+    state,
+    saveFeePackage,
+    removeFeePackage,
+    saveFeeRecord,
+    removeFeeRecord,
+    logFeePayment,
+    clearPaymentHistory,
+  } = useAcademyState();
+
+  const [statusFilter, setStatusFilter] = useState<'All' | FeePaymentStatus | 'To be confirmed'>('All');
   const [packageModalOpen, setPackageModalOpen] = useState(false);
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [deletePkgTarget, setDeletePkgTarget] = useState<AdminFeePackage | null>(null);
+  const [deleteRecordTarget, setDeleteRecordTarget] = useState<AdminFeeRecord | null>(null);
+  const [deleteRecordError, setDeleteRecordError] = useState<string | null>(null);
+  const [deleteRecordSql, setDeleteRecordSql] = useState<string | null>(null);
+  const [isDeletingRecord, setIsDeletingRecord] = useState(false);
+  const [clearHistoryModalOpen, setClearHistoryModalOpen] = useState(false);
+  const [clearHistoryError, setClearHistoryError] = useState<string | null>(null);
+  const [clearHistorySql, setClearHistorySql] = useState<string | null>(null);
+  const [isClearingHistory, setIsClearingHistory] = useState(false);
+  const [copiedSqlKey, setCopiedSqlKey] = useState<'delete' | 'clear' | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   // Fee Package Form
@@ -49,7 +71,7 @@ export function AdminFeesPage() {
   const [pkgScope, setPkgScope] = useState('');
   const [pkgCycle, setPkgCycle] = useState('');
   const [pkgAmount, setPkgAmount] = useState('');
-  const [pkgStatus, setPkgStatus] = useState<'Active' | 'Draft'>('Active');
+  const [pkgStatus, setPkgStatus] = useState<FeePackageStatus | ''>('Active');
   const [pkgError, setPkgError] = useState<string | null>(null);
 
   // New Invoice Record Form
@@ -58,6 +80,7 @@ export function AdminFeesPage() {
   const [invPackageName, setInvPackageName] = useState('');
   const [invAmount, setInvAmount] = useState('');
   const [invDueDate, setInvDueDate] = useState('');
+  const [invStatus, setInvStatus] = useState<FeePaymentStatus>('Pending');
   const [invError, setInvError] = useState<string | null>(null);
 
   // Edit Fee Record Form
@@ -67,7 +90,7 @@ export function AdminFeesPage() {
   const [editPackageName, setEditPackageName] = useState('');
   const [editAmount, setEditAmount] = useState('');
   const [editDueDate, setEditDueDate] = useState('');
-  const [editStatus, setEditStatus] = useState<FeePaymentStatus>('Pending');
+  const [editStatus, setEditStatus] = useState<FeePaymentStatus | ''>('Pending');
   const [editLastPaymentNote, setEditLastPaymentNote] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
   const [paidConfirmOpen, setPaidConfirmOpen] = useState(false);
@@ -84,11 +107,15 @@ export function AdminFeesPage() {
       paid: state.feeRecords.filter((r) => r.status === 'Paid').length,
       pending: state.feeRecords.filter((r) => r.status === 'Pending').length,
       overdue: state.feeRecords.filter((r) => r.status === 'Overdue').length,
+      unconfirmed: state.feeRecords.filter((r) => r.status === null).length,
     };
   }, [state.feeRecords]);
 
   const filteredRecords = useMemo(() => {
     if (statusFilter === 'All') return state.feeRecords;
+    if (statusFilter === 'To be confirmed') {
+      return state.feeRecords.filter((r) => r.status === null);
+    }
     return state.feeRecords.filter((r) => r.status === statusFilter);
   }, [state.feeRecords, statusFilter]);
 
@@ -117,7 +144,7 @@ export function AdminFeesPage() {
     setPkgScope(pkg.programScope);
     setPkgCycle(pkg.billingCycle);
     setPkgAmount(pkg.amountPlaceholder);
-    setPkgStatus(pkg.status);
+    setPkgStatus(pkg.status ?? '');
     setPkgError(null);
     setPackageModalOpen(true);
   }
@@ -132,6 +159,10 @@ export function AdminFeesPage() {
       setPkgError('Package title and fee amount are required.');
       return;
     }
+    if (!editingPackage && !pkgStatus) {
+      setPkgError('Please select a package status.');
+      return;
+    }
     if (containsUnsafeHtml([pkgName, pkgScope, pkgCycle, pkgAmount])) {
       setPkgError('HTML tags (< or >) are not permitted.');
       return;
@@ -139,13 +170,15 @@ export function AdminFeesPage() {
     setPkgError(null);
     setIsSaving(true);
     try {
+      const resolvedStatus: FeePackageStatus | null =
+        pkgStatus === 'Active' || pkgStatus === 'Draft' ? pkgStatus : null;
       const res = await saveFeePackage(
         {
           name: pkgName.trim(),
           programScope: pkgScope.trim(),
           billingCycle: pkgCycle.trim(),
           amountPlaceholder: pkgAmount.trim(),
-          status: pkgStatus,
+          status: resolvedStatus,
         },
         editingPackage?.id,
       );
@@ -195,7 +228,7 @@ export function AdminFeesPage() {
         packageName: invPackageName.trim(),
         amountPlaceholder: invAmount.trim(),
         dueDateLabel: invDueDate.trim(),
-        status: 'Pending',
+        status: invStatus,
         lastPaymentNote: '',
       });
       if (!res.ok || !res.data) {
@@ -212,6 +245,7 @@ export function AdminFeesPage() {
       setInvPackageName('');
       setInvAmount('');
       setInvDueDate('');
+      setInvStatus('Pending');
       setInvoiceModalOpen(false);
     } finally {
       setIsSaving(false);
@@ -225,7 +259,7 @@ export function AdminFeesPage() {
     setEditPackageName(rec.packageName);
     setEditAmount(rec.amountPlaceholder);
     setEditDueDate(rec.dueDateLabel);
-    setEditStatus(rec.status);
+    setEditStatus(rec.status ?? '');
     setEditLastPaymentNote(rec.lastPaymentNote);
     setEditError(null);
     setPaidConfirmOpen(false);
@@ -239,6 +273,10 @@ export function AdminFeesPage() {
       const nextInvoiceCode = editingRecord.invoiceCode.trim()
         ? editingRecord.invoiceCode
         : editInvoiceCode.trim();
+      const resolvedStatus: FeePaymentStatus | null =
+        editStatus === 'Paid' || editStatus === 'Pending' || editStatus === 'Overdue'
+          ? editStatus
+          : null;
       const res = await saveFeeRecord(
         {
           invoiceCode: nextInvoiceCode,
@@ -247,7 +285,7 @@ export function AdminFeesPage() {
           packageName: editPackageName.trim(),
           amountPlaceholder: editAmount.trim(),
           dueDateLabel: editDueDate.trim(),
-          status: editStatus,
+          status: resolvedStatus,
           lastPaymentNote: editLastPaymentNote.trim(),
         },
         editingRecord.id,
@@ -357,6 +395,85 @@ export function AdminFeesPage() {
     return true;
   }
 
+  async function handleConfirmDeleteFeeRecord() {
+    if (!deleteRecordTarget) return;
+    if (!isVerifiedAdmin) {
+      setDeleteRecordError('Verified administrator authentication is required to delete fee records.');
+      return;
+    }
+    const target = deleteRecordTarget;
+    setDeleteRecordError(null);
+    setDeleteRecordSql(null);
+    setIsDeletingRecord(true);
+    try {
+      const res = await removeFeeRecord(target.id);
+      if (!res.ok) {
+        setDeleteRecordError(res.error ?? 'Failed to delete fee record in Supabase.');
+        setDeleteRecordSql(res.suggestedSql ?? null);
+        return;
+      }
+      if (editingRecord?.id === target.id) {
+        setEditingRecord(null);
+      }
+      setDeleteRecordTarget(null);
+      showToast(
+        'Fee Record Deleted',
+        res.localOnly
+          ? `${target.invoiceCode || target.studentName} deleted locally (Local Preview Mode).`
+          : `${target.invoiceCode || target.studentName} deleted from Supabase.`,
+        'warning',
+      );
+    } finally {
+      setIsDeletingRecord(false);
+    }
+  }
+
+  async function handleConfirmClearPaymentHistory() {
+    if (!isVerifiedAdmin) {
+      setClearHistoryError('Verified administrator authentication is required to clear payment history.');
+      return;
+    }
+    const expectedCount = state.paymentHistory.length;
+    if (expectedCount === 0) {
+      setClearHistoryModalOpen(false);
+      return;
+    }
+    setClearHistoryError(null);
+    setClearHistorySql(null);
+    setIsClearingHistory(true);
+    try {
+      const res = await clearPaymentHistory();
+      if (!res.ok) {
+        setClearHistoryError(res.error ?? 'Failed to clear payment history in Supabase.');
+        setClearHistorySql(res.suggestedSql ?? null);
+        return;
+      }
+      const removedCount = res.data?.deletedCount ?? expectedCount;
+      setClearHistoryModalOpen(false);
+      showToast(
+        'Payment History Cleared',
+        res.localOnly
+          ? `Removed ${removedCount} payment history ${removedCount === 1 ? 'entry' : 'entries'} locally (Local Preview Mode).`
+          : `Cleared ${removedCount} payment history ${removedCount === 1 ? 'entry' : 'entries'} from Supabase.`,
+        'warning',
+      );
+    } finally {
+      setIsClearingHistory(false);
+    }
+  }
+
+  async function handleCopySql(sql: string, key: 'delete' | 'clear') {
+    try {
+      await navigator.clipboard.writeText(sql);
+      setCopiedSqlKey(key);
+      window.setTimeout(() => {
+        setCopiedSqlKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    } catch {
+      // Clipboard API unavailable in restricted browser context
+    }
+  }
+
   return (
     <div className="space-y-5">
       <AdminPageHeader
@@ -379,6 +496,7 @@ export function AdminFeesPage() {
               size="sm"
               onClick={() => {
                 setInvError(null);
+                setInvStatus('Pending');
                 setInvoiceModalOpen(true);
               }}
             >
@@ -470,8 +588,14 @@ export function AdminFeesPage() {
                   </p>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <AdminStatusBadge
-                      label={pkg.status}
-                      variant={pkg.status === 'Active' ? 'success' : 'neutral'}
+                      label={pkg.status ?? 'To be confirmed'}
+                      variant={
+                        pkg.status === 'Active'
+                          ? 'success'
+                          : pkg.status === 'Draft'
+                            ? 'neutral'
+                            : 'warning'
+                      }
                     />
                     <button
                       type="button"
@@ -500,6 +624,9 @@ export function AdminFeesPage() {
                 <p className="font-mono text-xs font-bold text-[#07152C] dark:text-[#D5A52B]">
                   {pkg.amountPlaceholder || 'To be confirmed'}
                 </p>
+                <p className="text-[11px] text-[#64748B]/85 dark:text-[#8499B8]">
+                  Created: {pkg.createdLabel || 'To be confirmed'}
+                </p>
               </div>
             ))}
           </div>
@@ -511,7 +638,15 @@ export function AdminFeesPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-bold text-[#07152C] dark:text-white">Student Fee Records</h2>
           <div className="flex flex-wrap gap-2">
-            {(['All', 'Paid', 'Pending', 'Overdue'] as const).map((st) => (
+            {(
+              [
+                'All',
+                'Paid',
+                'Pending',
+                'Overdue',
+                ...(counts.unconfirmed > 0 ? (['To be confirmed'] as const) : []),
+              ] as const
+            ).map((st) => (
               <button
                 key={st}
                 type="button"
@@ -568,24 +703,49 @@ export function AdminFeesPage() {
                       <p className="text-[11px] text-[#64748B]/85 dark:text-[#8499B8]">
                         Due: {rec.dueDateLabel || 'To be confirmed'}
                       </p>
+                      <p className="text-[11px] text-[#64748B]/85 dark:text-[#8499B8]">
+                        Created: {rec.createdLabel || 'To be confirmed'}
+                      </p>
                     </td>
                     <td className="px-4 py-3 font-mono text-[11px] text-[#07152C] dark:text-white">
                       {rec.amountPlaceholder || 'To be confirmed'}
                     </td>
                     <td className="px-4 py-3">
-                      <AdminStatusBadge label={rec.status} variant={FEE_BADGE[rec.status]} />
+                      <AdminStatusBadge
+                        label={rec.status ?? 'To be confirmed'}
+                        variant={rec.status ? FEE_BADGE[rec.status] : 'warning'}
+                      />
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => openEditRecord(rec)}
-                        aria-label={`Edit invoice ${rec.invoiceCode || rec.studentName}`}
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Edit</span>
-                      </Button>
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openEditRecord(rec)}
+                          aria-label={`Edit invoice ${rec.invoiceCode || rec.studentName}`}
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Edit</span>
+                        </Button>
+                        {isVerifiedAdmin && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setDeleteRecordTarget(rec);
+                              setDeleteRecordError(null);
+                              setDeleteRecordSql(null);
+                            }}
+                            aria-label={`Delete Fee Record ${rec.invoiceCode || rec.studentName}`}
+                            className="border-[#C8202B]/35 text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/40 dark:text-[#FCA5A5] dark:hover:bg-[#C8202B]/20"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Delete Fee Record</span>
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -597,7 +757,31 @@ export function AdminFeesPage() {
 
       {/* Payment History */}
       <Card padding="md" className="space-y-4">
-        <h2 className="text-base font-bold text-[#07152C] dark:text-white">Payment History Log</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-[#07152C] dark:text-white">Payment History Log</h2>
+            <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">
+              {state.paymentHistory.length}{' '}
+              {state.paymentHistory.length === 1 ? 'entry' : 'entries'} recorded
+            </p>
+          </div>
+          {isVerifiedAdmin && state.paymentHistory.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setClearHistoryError(null);
+                setClearHistorySql(null);
+                setClearHistoryModalOpen(true);
+              }}
+              className="border-[#C8202B]/35 text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/40 dark:text-[#FCA5A5] dark:hover:bg-[#C8202B]/20"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Clear History</span>
+            </Button>
+          )}
+        </div>
         {state.paymentHistory.length === 0 ? (
           <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">No payments recorded yet.</p>
         ) : (
@@ -672,8 +856,11 @@ export function AdminFeesPage() {
           <Select
             label="Package Status"
             value={pkgStatus}
-            onChange={(e) => setPkgStatus(e.target.value as 'Active' | 'Draft')}
+            onChange={(e) => setPkgStatus(e.target.value as FeePackageStatus | '')}
             options={[
+              ...(editingPackage && (editingPackage.status === null || pkgStatus === '')
+                ? [{ value: '', label: 'To be confirmed' }]
+                : []),
               { value: 'Active', label: 'Active' },
               { value: 'Draft', label: 'Draft' },
             ]}
@@ -739,12 +926,24 @@ export function AdminFeesPage() {
               required
             />
           </div>
-          <Input
-            label="Due Date"
-            value={invDueDate}
-            onChange={(e) => setInvDueDate(e.target.value)}
-            placeholder="To be confirmed"
-          />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input
+              label="Due Date"
+              value={invDueDate}
+              onChange={(e) => setInvDueDate(e.target.value)}
+              placeholder="To be confirmed"
+            />
+            <Select
+              label="Invoice Status"
+              value={invStatus}
+              onChange={(e) => setInvStatus(e.target.value as FeePaymentStatus)}
+              options={[
+                { value: 'Pending', label: 'Pending' },
+                { value: 'Paid', label: 'Paid' },
+                { value: 'Overdue', label: 'Overdue' },
+              ]}
+            />
+          </div>
           {invError && (
             <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
               {invError}
@@ -837,8 +1036,11 @@ export function AdminFeesPage() {
               <Select
                 label="Invoice Status"
                 value={editStatus}
-                onChange={(e) => setEditStatus(e.target.value as FeePaymentStatus)}
+                onChange={(e) => setEditStatus(e.target.value as FeePaymentStatus | '')}
                 options={[
+                  ...(editingRecord.status === null || editStatus === ''
+                    ? [{ value: '', label: 'To be confirmed' }]
+                    : []),
                   { value: 'Paid', label: 'Paid' },
                   { value: 'Pending', label: 'Pending' },
                   { value: 'Overdue', label: 'Overdue' },
@@ -903,7 +1105,7 @@ export function AdminFeesPage() {
             onChange={(e) => setSelectedRecordId(e.target.value)}
             options={state.feeRecords.map((r) => ({
               value: r.id,
-              label: `${r.invoiceCode || 'To be confirmed'} — ${r.studentName} (${r.status})`,
+              label: `${r.invoiceCode || 'To be confirmed'} — ${r.studentName} (${r.status ?? 'To be confirmed'})`,
             }))}
           />
           <Input
@@ -968,6 +1170,186 @@ export function AdminFeesPage() {
         confirmLabel="Delete Package"
         tone="danger"
       />
+
+      <AdminModal
+        open={Boolean(deleteRecordTarget)}
+        onClose={() => {
+          if (!isDeletingRecord) {
+            setDeleteRecordTarget(null);
+            setDeleteRecordError(null);
+            setDeleteRecordSql(null);
+          }
+        }}
+        title="Delete Fee Record"
+        subtitle="Only this selected fee record will be permanently removed."
+        maxWidth="md"
+      >
+        {deleteRecordTarget && (
+          <div className="space-y-4">
+            <div className="rounded-[12px] border border-[#E2E8F0] bg-[#F5F7FA] p-4 text-xs space-y-1.5 dark:border-white/10 dark:bg-[#07152C]">
+              <p className="font-bold text-[#07152C] dark:text-white">
+                {deleteRecordTarget.invoiceCode || 'To be confirmed'} —{' '}
+                {deleteRecordTarget.studentName || 'To be confirmed'}
+              </p>
+              <p className="text-[#64748B] dark:text-[#A3B4CC]">
+                Package: {deleteRecordTarget.packageName || 'To be confirmed'} · Amount:{' '}
+                {deleteRecordTarget.amountPlaceholder || 'To be confirmed'} · Status:{' '}
+                {deleteRecordTarget.status ?? 'To be confirmed'}
+              </p>
+            </div>
+
+            <p className="text-xs leading-relaxed text-[#64748B] dark:text-[#A3B4CC]">
+              Deleting this fee record will not remove the student profile, any fee package, or any
+              payment history entries.
+            </p>
+
+            {deleteRecordError && (
+              <div
+                role="alert"
+                className="rounded-[10px] border border-[#C8202B]/35 bg-[#C8202B]/10 p-3 text-xs font-medium text-[#C8202B] dark:border-[#F87171]/35 dark:bg-[#C8202B]/20 dark:text-[#FCA5A5]"
+              >
+                {deleteRecordError}
+              </div>
+            )}
+
+            {deleteRecordSql && (
+              <div className="space-y-2 rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] p-3 dark:border-white/10 dark:bg-[#07152C]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#07152C] dark:text-[#D5A52B]">
+                    Minimum Required SQL for Review (Not Executed Automatically)
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleCopySql(deleteRecordSql, 'delete')}
+                  >
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{copiedSqlKey === 'delete' ? 'Copied' : 'Copy SQL'}</span>
+                  </Button>
+                </div>
+                <pre className="max-h-48 overflow-auto rounded-[8px] border border-[#E2E8F0] bg-white p-2.5 font-mono text-[11px] leading-relaxed text-[#07152C] dark:border-white/10 dark:bg-[#050D1B] dark:text-[#E2E8F0]">
+                  {deleteRecordSql}
+                </pre>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isDeletingRecord}
+                onClick={() => {
+                  setDeleteRecordTarget(null);
+                  setDeleteRecordError(null);
+                  setDeleteRecordSql(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="accent"
+                size="sm"
+                disabled={isDeletingRecord || !isVerifiedAdmin}
+                onClick={() => void handleConfirmDeleteFeeRecord()}
+              >
+                {isDeletingRecord ? 'Deleting...' : 'Delete Fee Record'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </AdminModal>
+
+      <AdminModal
+        open={clearHistoryModalOpen}
+        onClose={() => {
+          if (!isClearingHistory) {
+            setClearHistoryModalOpen(false);
+            setClearHistoryError(null);
+            setClearHistorySql(null);
+          }
+        }}
+        title="Clear Payment History"
+        subtitle="Review the scope before removing logged payment entries."
+        maxWidth="md"
+      >
+        <div className="space-y-4">
+          <div className="rounded-[12px] border border-[#C8202B]/25 bg-[#C8202B]/5 p-4 text-xs space-y-1.5 dark:border-[#F87171]/25 dark:bg-[#C8202B]/10">
+            <p className="font-bold text-[#07152C] dark:text-white">
+              {state.paymentHistory.length} payment history{' '}
+              {state.paymentHistory.length === 1 ? 'entry' : 'entries'} will be removed.
+            </p>
+            <p className="leading-relaxed text-[#64748B] dark:text-[#A3B4CC]">
+              This clears only the payment history log. Student fee records, fee packages, and
+              student roster data will remain untouched.
+            </p>
+          </div>
+
+          {clearHistoryError && (
+            <div
+              role="alert"
+              className="rounded-[10px] border border-[#C8202B]/35 bg-[#C8202B]/10 p-3 text-xs font-medium text-[#C8202B] dark:border-[#F87171]/35 dark:bg-[#C8202B]/20 dark:text-[#FCA5A5]"
+            >
+              {clearHistoryError}
+            </div>
+          )}
+
+          {clearHistorySql && (
+            <div className="space-y-2 rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] p-3 dark:border-white/10 dark:bg-[#07152C]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#07152C] dark:text-[#D5A52B]">
+                  Minimum Required SQL for Review (Not Executed Automatically)
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleCopySql(clearHistorySql, 'clear')}
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{copiedSqlKey === 'clear' ? 'Copied' : 'Copy SQL'}</span>
+                </Button>
+              </div>
+              <pre className="max-h-48 overflow-auto rounded-[8px] border border-[#E2E8F0] bg-white p-2.5 font-mono text-[11px] leading-relaxed text-[#07152C] dark:border-white/10 dark:bg-[#050D1B] dark:text-[#E2E8F0]">
+                {clearHistorySql}
+              </pre>
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isClearingHistory}
+              onClick={() => {
+                setClearHistoryModalOpen(false);
+                setClearHistoryError(null);
+                setClearHistorySql(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="accent"
+              size="sm"
+              disabled={
+                isClearingHistory || !isVerifiedAdmin || state.paymentHistory.length === 0
+              }
+              onClick={() => void handleConfirmClearPaymentHistory()}
+            >
+              {isClearingHistory
+                ? 'Clearing...'
+                : `Clear ${state.paymentHistory.length} ${
+                    state.paymentHistory.length === 1 ? 'Entry' : 'Entries'
+                  }`}
+            </Button>
+          </div>
+        </div>
+      </AdminModal>
     </div>
   );
 }

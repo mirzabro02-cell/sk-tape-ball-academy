@@ -6,20 +6,31 @@
 --   1. Does NOT invent or substitute fee data ("Monthly", "All Core Tracks",
 --      "Student", "General Training", "Standard Enrollment", "End of Month",
 --      "Cash / Academy Desk", "INV-LEGACY", or now() for missing dates).
---   2. Uses "To be confirmed" ONLY where a text column must be populated
---      (fee_packages.name, fee_records.student_name, payments.student_name);
---      all other missing text/date fields (including fee_records.invoice_code
+--   2. Uses "To be confirmed" ONLY where a required text column must be
+--      populated (fee_packages.name, fee_records.student_name,
+--      payments.student_name); all other missing text/date/status fields
+--      (including fee_records.invoice_code, fee_packages.status,
+--      fee_records.status, fee_packages.created_at, fee_records.created_at,
 --      and payments.recorded_at) are stored as NULL.
---   3. fee_records.invoice_code is NULLABLE and UNIQUE when non-null.
---   4. Rerunnable WITHOUT silently skipping source rows:
---        - Preflight checks detect duplicate source IDs or duplicate invoice
---          codes BEFORE copying.
---        - Copy block aborts with an explicit error on any duplicate source ID,
---          duplicate non-null invoice_code, or post-copy count mismatch.
---        - Identical source rows re-run cleanly via ON CONFLICT (id) DO NOTHING.
---   5. Keeps public.site_settings, public.batches, and public.students
+--   3. Preserves blank or unknown migrated statuses as NULL rather than
+--      coercing them to 'Pending' or 'Draft'. New records created by the app
+--      may supply an explicit status.
+--   4. Preserves any valid historical source timestamp for created_at /
+--      recorded_at; otherwise keeps it NULL (never assigns migration time).
+--   5. fee_records.invoice_code is NULLABLE and UNIQUE when non-null.
+--   6. Wraps schema creation, RLS/grant policies, and data copy in an atomic
+--      BEGIN ... COMMIT transaction so any failure rolls back all changes.
+--   7. Rerunnable WITHOUT silent overwrites or silent skips:
+--        - Preflight and copy blocks detect duplicate source IDs or duplicate
+--          invoice codes before copying.
+--        - Before ON CONFLICT (id) DO NOTHING, any existing destination row
+--          with the same id is compared column-by-column against its source
+--          row. It is skipped ONLY when every column matches identically;
+--          otherwise the migration aborts with an explicit conflict error.
+--        - Post-copy completeness check verifies every source row is present.
+--   8. Keeps public.site_settings, public.batches, and public.students
 --      completely untouched (read-only SELECT on site_settings).
---   6. Keeps all RLS policies on the three fee tables strictly admin-only.
+--   9. Keeps all RLS policies on the three fee tables strictly admin-only.
 -- =============================================================================
 
 
@@ -88,6 +99,9 @@ SELECT
     WHERE NULLIF(trim(COALESCE(elem->>'programScope', elem->>'program_scope', '')), '') IS NULL
        OR NULLIF(trim(COALESCE(elem->>'billingCycle', elem->>'billing_cycle', '')), '') IS NULL
        OR NULLIF(trim(COALESCE(elem->>'amountPlaceholder', elem->>'amount_label', elem->>'amount_placeholder', '')), '') IS NULL
+       OR NULLIF(trim(COALESCE(elem->>'status', '')), '') IS NULL
+       OR trim(COALESCE(elem->>'status', '')) NOT IN ('Active', 'Draft')
+       OR NULLIF(trim(COALESCE(elem->>'created_at', elem->>'createdAt', elem->>'createdLabel', elem->>'created_label', '')), '') IS NULL
   ) AS rows_with_nullable_fields
 FROM src
 UNION ALL
@@ -112,6 +126,9 @@ SELECT
        OR NULLIF(trim(COALESCE(elem->>'packageName', elem->>'package_name', '')), '') IS NULL
        OR NULLIF(trim(COALESCE(elem->>'amountPlaceholder', elem->>'amount_label', elem->>'amount_placeholder', '')), '') IS NULL
        OR NULLIF(trim(COALESCE(elem->>'dueDateLabel', elem->>'due_date_label', '')), '') IS NULL
+       OR NULLIF(trim(COALESCE(elem->>'status', '')), '') IS NULL
+       OR trim(COALESCE(elem->>'status', '')) NOT IN ('Paid', 'Pending', 'Overdue')
+       OR NULLIF(trim(COALESCE(elem->>'created_at', elem->>'createdAt', elem->>'createdLabel', elem->>'created_label', '')), '') IS NULL
   ) AS rows_with_nullable_fields
 FROM src
 UNION ALL
@@ -180,6 +197,11 @@ SELECT 'duplicate_invoice_code' AS collision_type, source_slice, collision_value
 FROM dup_invoice_codes;
 
 
+-- =============================================================================
+-- ATOMIC SCHEMA, POLICY & DATA-COPY MIGRATION
+-- =============================================================================
+BEGIN;
+
 -- -----------------------------------------------------------------------------
 -- 2. CREATE MISSING FEE TABLES ONLY
 -- -----------------------------------------------------------------------------
@@ -190,8 +212,8 @@ CREATE TABLE IF NOT EXISTS public.fee_packages (
   program_scope TEXT,
   billing_cycle TEXT,
   amount_label TEXT,
-  status TEXT NOT NULL DEFAULT 'Draft' CHECK (status IN ('Active', 'Draft')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  status TEXT CHECK (status IS NULL OR status IN ('Active', 'Draft')),
+  created_at TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS public.fee_records (
@@ -202,12 +224,24 @@ CREATE TABLE IF NOT EXISTS public.fee_records (
   package_name TEXT,
   amount_label TEXT,
   due_date_label TEXT,
-  status TEXT NOT NULL DEFAULT 'Pending' CHECK (
-    status IN ('Paid', 'Pending', 'Overdue')
-  ),
+  status TEXT CHECK (status IS NULL OR status IN ('Paid', 'Pending', 'Overdue')),
   last_payment_note TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ
 );
+
+-- Ensure status and created_at remain nullable with no implicit defaults even if
+-- the tables already existed in an earlier unmigrated state.
+ALTER TABLE public.fee_packages
+  ALTER COLUMN status DROP NOT NULL,
+  ALTER COLUMN status DROP DEFAULT,
+  ALTER COLUMN created_at DROP NOT NULL,
+  ALTER COLUMN created_at DROP DEFAULT;
+
+ALTER TABLE public.fee_records
+  ALTER COLUMN status DROP NOT NULL,
+  ALTER COLUMN status DROP DEFAULT,
+  ALTER COLUMN created_at DROP NOT NULL,
+  ALTER COLUMN created_at DROP DEFAULT;
 
 -- Nullable invoice_code, unique whenever present (multiple NULLs allowed)
 CREATE UNIQUE INDEX IF NOT EXISTS fee_records_invoice_code_unique_idx
@@ -304,7 +338,7 @@ END $$;
 
 
 -- -----------------------------------------------------------------------------
--- 4. RERUNNABLE COPY FROM public.site_settings (NO SILENT SKIPS, NO INVENTED DATA)
+-- 4. RERUNNABLE COPY FROM public.site_settings (EXACT-MATCH SKIP, NO INVENTED DATA)
 -- -----------------------------------------------------------------------------
 DO $$
 DECLARE
@@ -324,12 +358,20 @@ DECLARE
   v_expected_count INT;
   v_actual_count INT;
 
+  -- Existing destination row records for conflict verification
+  v_existing_pkg public.fee_packages%ROWTYPE;
+  v_existing_rec public.fee_records%ROWTYPE;
+  v_existing_pay public.payments%ROWTYPE;
+
   -- Fee package variables
   v_pkg_name TEXT;
   v_pkg_scope TEXT;
   v_pkg_cycle TEXT;
   v_pkg_amount TEXT;
+  v_raw_pkg_status TEXT;
   v_pkg_status TEXT;
+  v_raw_pkg_created TEXT;
+  v_pkg_created_at TIMESTAMPTZ;
 
   -- Fee record variables
   v_invoice_code TEXT;
@@ -338,8 +380,11 @@ DECLARE
   v_package_name TEXT;
   v_amount_label TEXT;
   v_due_date_label TEXT;
+  v_raw_fee_status TEXT;
   v_fee_status TEXT;
   v_last_payment_note TEXT;
+  v_raw_rec_created TEXT;
+  v_rec_created_at TIMESTAMPTZ;
 
   -- Payment variables
   v_method_label TEXT;
@@ -358,18 +403,23 @@ BEGIN
     RETURN;
   END IF;
 
-  -- Fail loudly on any duplicate source IDs inside site_settings instead of skipping rows
-  SELECT trim(elem->>'id')
+  -- Fail loudly on any duplicate source IDs within a slice inside site_settings
+  SELECT source_slice || ':' || id_val
   INTO v_dup_value
   FROM (
-    SELECT elem FROM jsonb_array_elements(COALESCE(v_settings->'feePackages', '[]'::jsonb)) elem
+    SELECT 'feePackages' AS source_slice, trim(elem->>'id') AS id_val
+    FROM jsonb_array_elements(COALESCE(v_settings->'feePackages', '[]'::jsonb)) elem
+    WHERE NULLIF(trim(COALESCE(elem->>'id', '')), '') IS NOT NULL
     UNION ALL
-    SELECT elem FROM jsonb_array_elements(COALESCE(v_settings->'feeRecords', '[]'::jsonb)) elem
+    SELECT 'feeRecords' AS source_slice, trim(elem->>'id') AS id_val
+    FROM jsonb_array_elements(COALESCE(v_settings->'feeRecords', '[]'::jsonb)) elem
+    WHERE NULLIF(trim(COALESCE(elem->>'id', '')), '') IS NOT NULL
     UNION ALL
-    SELECT elem FROM jsonb_array_elements(COALESCE(v_settings->'paymentHistory', '[]'::jsonb)) elem
+    SELECT 'paymentHistory' AS source_slice, trim(elem->>'id') AS id_val
+    FROM jsonb_array_elements(COALESCE(v_settings->'paymentHistory', '[]'::jsonb)) elem
+    WHERE NULLIF(trim(COALESCE(elem->>'id', '')), '') IS NOT NULL
   ) all_elems
-  WHERE NULLIF(trim(COALESCE(elem->>'id', '')), '') IS NOT NULL
-  GROUP BY 1
+  GROUP BY source_slice, id_val
   HAVING count(*) > 1
   LIMIT 1;
 
@@ -410,6 +460,9 @@ BEGIN
         )::uuid;
       END IF;
 
+      IF v_id = ANY(v_pkg_source_ids) THEN
+        RAISE EXCEPTION 'Migration aborted: mapped fee_packages id % collides with another source row in feePackages.', v_id;
+      END IF;
       v_pkg_source_ids := array_append(v_pkg_source_ids, v_id);
 
       v_pkg_name := COALESCE(NULLIF(trim(v_item->>'name'), ''), 'To be confirmed');
@@ -432,10 +485,66 @@ BEGIN
         ),
         ''
       );
+
+      -- Preserve blank or unknown status as NULL (never coerce to Draft)
+      v_raw_pkg_status := NULLIF(trim(COALESCE(v_item->>'status', '')), '');
       v_pkg_status := CASE
-        WHEN trim(COALESCE(v_item->>'status', '')) = 'Active' THEN 'Active'
-        ELSE 'Draft'
+        WHEN v_raw_pkg_status IN ('Active', 'Draft') THEN v_raw_pkg_status
+        ELSE NULL
       END;
+
+      -- Preserve source created_at if present and parseable; otherwise keep NULL
+      v_raw_pkg_created := COALESCE(
+        NULLIF(trim(v_item->>'created_at'), ''),
+        NULLIF(trim(v_item->>'createdAt'), ''),
+        NULLIF(trim(v_item->>'createdLabel'), ''),
+        NULLIF(trim(v_item->>'created_label'), ''),
+        ''
+      );
+      v_pkg_created_at := NULL;
+      IF v_raw_pkg_created <> '' AND lower(v_raw_pkg_created) NOT IN ('to be confirmed') THEN
+        BEGIN
+          IF v_raw_pkg_created ~ '^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}$' THEN
+            v_pkg_created_at := to_timestamp(v_raw_pkg_created, 'DD Mon YYYY');
+          ELSE
+            v_pkg_created_at := v_raw_pkg_created::timestamptz;
+          END IF;
+        EXCEPTION WHEN others THEN
+          v_pkg_created_at := NULL;
+        END;
+      END IF;
+
+      -- Compare any existing destination row with the source row before ON CONFLICT DO NOTHING
+      SELECT *
+      INTO v_existing_pkg
+      FROM public.fee_packages
+      WHERE id = v_id;
+
+      IF FOUND THEN
+        IF v_existing_pkg.name IS DISTINCT FROM v_pkg_name
+           OR v_existing_pkg.program_scope IS DISTINCT FROM v_pkg_scope
+           OR v_existing_pkg.billing_cycle IS DISTINCT FROM v_pkg_cycle
+           OR v_existing_pkg.amount_label IS DISTINCT FROM v_pkg_amount
+           OR v_existing_pkg.status IS DISTINCT FROM v_pkg_status
+           OR v_existing_pkg.created_at IS DISTINCT FROM v_pkg_created_at
+        THEN
+          RAISE EXCEPTION
+            'Migration aborted: conflict on public.fee_packages id=% — existing destination row differs from source row (existing: name=%, program_scope=%, billing_cycle=%, amount_label=%, status=%, created_at=% | source: name=%, program_scope=%, billing_cycle=%, amount_label=%, status=%, created_at=%).',
+            v_id,
+            v_existing_pkg.name,
+            v_existing_pkg.program_scope,
+            v_existing_pkg.billing_cycle,
+            v_existing_pkg.amount_label,
+            v_existing_pkg.status,
+            v_existing_pkg.created_at,
+            v_pkg_name,
+            v_pkg_scope,
+            v_pkg_cycle,
+            v_pkg_amount,
+            v_pkg_status,
+            v_pkg_created_at;
+        END IF;
+      END IF;
 
       INSERT INTO public.fee_packages (
         id,
@@ -443,7 +552,8 @@ BEGIN
         program_scope,
         billing_cycle,
         amount_label,
-        status
+        status,
+        created_at
       )
       VALUES (
         v_id,
@@ -451,7 +561,8 @@ BEGIN
         v_pkg_scope,
         v_pkg_cycle,
         v_pkg_amount,
-        v_pkg_status
+        v_pkg_status,
+        v_pkg_created_at
       )
       ON CONFLICT (id) DO NOTHING;
     END LOOP;
@@ -477,6 +588,9 @@ BEGIN
         )::uuid;
       END IF;
 
+      IF v_id = ANY(v_rec_source_ids) THEN
+        RAISE EXCEPTION 'Migration aborted: mapped fee_records id % collides with another source row in feeRecords.', v_id;
+      END IF;
       v_rec_source_ids := array_append(v_rec_source_ids, v_id);
 
       v_invoice_code := NULLIF(
@@ -507,15 +621,39 @@ BEGIN
         trim(COALESCE(v_item->>'dueDateLabel', v_item->>'due_date_label', '')),
         ''
       );
-      v_fee_status := CASE trim(COALESCE(v_item->>'status', ''))
-        WHEN 'Paid' THEN 'Paid'
-        WHEN 'Overdue' THEN 'Overdue'
-        ELSE 'Pending'
+
+      -- Preserve blank or unknown status as NULL (never coerce to Pending)
+      v_raw_fee_status := NULLIF(trim(COALESCE(v_item->>'status', '')), '');
+      v_fee_status := CASE
+        WHEN v_raw_fee_status IN ('Paid', 'Pending', 'Overdue') THEN v_raw_fee_status
+        ELSE NULL
       END;
+
       v_last_payment_note := NULLIF(
         trim(COALESCE(v_item->>'lastPaymentNote', v_item->>'last_payment_note', '')),
         ''
       );
+
+      -- Preserve source created_at if present and parseable; otherwise keep NULL
+      v_raw_rec_created := COALESCE(
+        NULLIF(trim(v_item->>'created_at'), ''),
+        NULLIF(trim(v_item->>'createdAt'), ''),
+        NULLIF(trim(v_item->>'createdLabel'), ''),
+        NULLIF(trim(v_item->>'created_label'), ''),
+        ''
+      );
+      v_rec_created_at := NULL;
+      IF v_raw_rec_created <> '' AND lower(v_raw_rec_created) NOT IN ('to be confirmed') THEN
+        BEGIN
+          IF v_raw_rec_created ~ '^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}$' THEN
+            v_rec_created_at := to_timestamp(v_raw_rec_created, 'DD Mon YYYY');
+          ELSE
+            v_rec_created_at := v_raw_rec_created::timestamptz;
+          END IF;
+        EXCEPTION WHEN others THEN
+          v_rec_created_at := NULL;
+        END;
+      END IF;
 
       -- Fail loudly if destination already holds this invoice_code under a different row id
       IF v_invoice_code IS NOT NULL THEN
@@ -531,6 +669,47 @@ BEGIN
         END IF;
       END IF;
 
+      -- Compare any existing destination row with the source row before ON CONFLICT DO NOTHING
+      SELECT *
+      INTO v_existing_rec
+      FROM public.fee_records
+      WHERE id = v_id;
+
+      IF FOUND THEN
+        IF v_existing_rec.invoice_code IS DISTINCT FROM v_invoice_code
+           OR v_existing_rec.student_name IS DISTINCT FROM v_student_name
+           OR v_existing_rec.program IS DISTINCT FROM v_program
+           OR v_existing_rec.package_name IS DISTINCT FROM v_package_name
+           OR v_existing_rec.amount_label IS DISTINCT FROM v_amount_label
+           OR v_existing_rec.due_date_label IS DISTINCT FROM v_due_date_label
+           OR v_existing_rec.status IS DISTINCT FROM v_fee_status
+           OR v_existing_rec.last_payment_note IS DISTINCT FROM v_last_payment_note
+           OR v_existing_rec.created_at IS DISTINCT FROM v_rec_created_at
+        THEN
+          RAISE EXCEPTION
+            'Migration aborted: conflict on public.fee_records id=% — existing destination row differs from source row (existing: invoice_code=%, student_name=%, program=%, package_name=%, amount_label=%, due_date_label=%, status=%, last_payment_note=%, created_at=% | source: invoice_code=%, student_name=%, program=%, package_name=%, amount_label=%, due_date_label=%, status=%, last_payment_note=%, created_at=%).',
+            v_id,
+            v_existing_rec.invoice_code,
+            v_existing_rec.student_name,
+            v_existing_rec.program,
+            v_existing_rec.package_name,
+            v_existing_rec.amount_label,
+            v_existing_rec.due_date_label,
+            v_existing_rec.status,
+            v_existing_rec.last_payment_note,
+            v_existing_rec.created_at,
+            v_invoice_code,
+            v_student_name,
+            v_program,
+            v_package_name,
+            v_amount_label,
+            v_due_date_label,
+            v_fee_status,
+            v_last_payment_note,
+            v_rec_created_at;
+        END IF;
+      END IF;
+
       INSERT INTO public.fee_records (
         id,
         invoice_code,
@@ -540,7 +719,8 @@ BEGIN
         amount_label,
         due_date_label,
         status,
-        last_payment_note
+        last_payment_note,
+        created_at
       )
       VALUES (
         v_id,
@@ -551,7 +731,8 @@ BEGIN
         v_amount_label,
         v_due_date_label,
         v_fee_status,
-        v_last_payment_note
+        v_last_payment_note,
+        v_rec_created_at
       )
       ON CONFLICT (id) DO NOTHING;
     END LOOP;
@@ -577,6 +758,9 @@ BEGIN
         )::uuid;
       END IF;
 
+      IF v_id = ANY(v_pay_source_ids) THEN
+        RAISE EXCEPTION 'Migration aborted: mapped payments id % collides with another source row in paymentHistory.', v_id;
+      END IF;
       v_pay_source_ids := array_append(v_pay_source_ids, v_id);
 
       v_invoice_code := NULLIF(
@@ -633,6 +817,38 @@ BEGIN
         END;
       END IF;
 
+      -- Compare any existing destination row with the source row before ON CONFLICT DO NOTHING
+      SELECT *
+      INTO v_existing_pay
+      FROM public.payments
+      WHERE id = v_id;
+
+      IF FOUND THEN
+        IF v_existing_pay.invoice_code IS DISTINCT FROM v_invoice_code
+           OR v_existing_pay.student_name IS DISTINCT FROM v_student_name
+           OR v_existing_pay.amount_label IS DISTINCT FROM v_amount_label
+           OR v_existing_pay.method_label IS DISTINCT FROM v_method_label
+           OR v_existing_pay.recorded_at IS DISTINCT FROM v_recorded_at
+           OR v_existing_pay.notes IS DISTINCT FROM v_notes
+        THEN
+          RAISE EXCEPTION
+            'Migration aborted: conflict on public.payments id=% — existing destination row differs from source row (existing: invoice_code=%, student_name=%, amount_label=%, method_label=%, recorded_at=%, notes=% | source: invoice_code=%, student_name=%, amount_label=%, method_label=%, recorded_at=%, notes=%).',
+            v_id,
+            v_existing_pay.invoice_code,
+            v_existing_pay.student_name,
+            v_existing_pay.amount_label,
+            v_existing_pay.method_label,
+            v_existing_pay.recorded_at,
+            v_existing_pay.notes,
+            v_invoice_code,
+            v_student_name,
+            v_amount_label,
+            v_method_label,
+            v_recorded_at,
+            v_notes;
+        END IF;
+      END IF;
+
       INSERT INTO public.payments (
         id,
         invoice_code,
@@ -674,3 +890,5 @@ BEGIN
     RAISE EXCEPTION 'Migration completeness check failed for payments: expected % source rows present, found %.', v_expected_count, v_actual_count;
   END IF;
 END $$;
+
+COMMIT;
