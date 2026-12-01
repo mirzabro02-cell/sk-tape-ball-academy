@@ -180,7 +180,7 @@ export function AdminTestimonialsPage() {
     <div className="space-y-5">
       <AdminPageHeader
         title="Testimonials Management"
-        description="Manage verified player and parent reviews. The public testimonials section displays automatically once approved reviews are published."
+        description="Manage curated player and guardian quotes saved in website content settings. Visitor review submissions are moderated under Reviews."
         actions={
           <Button type="button" variant="primary" size="sm" onClick={openAdd}>
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -192,8 +192,8 @@ export function AdminTestimonialsPage() {
       {state.testimonials.length === 0 ? (
         <Card padding="md">
           <AdminEmptyState
-            title="No testimonials added yet"
-            description="Only verified, approved parent and player quotes added here appear on the public homepage."
+            title="No curated testimonials added yet"
+            description="Only verified, approved parent and player quotes added here appear alongside approved reviews."
             action={
               <Button type="button" variant="primary" size="sm" onClick={openAdd}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
@@ -209,9 +209,9 @@ export function AdminTestimonialsPage() {
               <div className="space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-bold text-[#07152C] dark:text-white">
+                    <h3 className="text-sm font-bold text-[#07152C] dark:text-white">
                       {t.authorName}
-                    </h2>
+                    </h3>
                     <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">{t.authorRole}</p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -305,7 +305,7 @@ export function AdminTestimonialsPage() {
               onChange={(e) => setPublished(e.target.checked)}
               className="h-4 w-4 accent-[#D5A52B]"
             />
-            <span>Published on public homepage</span>
+            <span>Published on public pages</span>
           </label>
           {formError && (
             <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">

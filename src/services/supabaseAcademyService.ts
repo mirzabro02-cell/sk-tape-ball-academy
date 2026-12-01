@@ -9,15 +9,19 @@ import type {
   AdminFeePackage,
   AdminFeeRecord,
   AdminMatch,
+  AdminModeratedReview,
   AdminPaymentHistoryItem,
   AdminStudent,
   AdmissionDecisionStatus,
   FeePackageStatus,
   FeePaymentStatus,
   MatchRecordStatus,
+  PublicApprovedReview,
+  ReviewModerationStatus,
   StudentStatus,
 } from '@/src/types/admin';
 import { normalizeImageTransform, type ImageTransformConfig } from '@/src/types/media';
+import { containsUnsafeHtml } from '@/src/utils/validation';
 
 /**
  * Verified Core Supabase Repository
@@ -47,6 +51,7 @@ export interface RegistrationSubmitInput {
   guardianPhone: string;
   whatsappNumber: string;
   guardianEmail: string;
+  cnic: string;
   requestedProgram: string;
   previousExperience: string;
   preferredBatch: string;
@@ -541,6 +546,10 @@ function mapAdmissionRow(row: Record<string, unknown>, index: number): AdminAppl
     id: String(row.id ?? `app-${index}`),
     referencePlaceholder:
       typeof row.reference_code === 'string' ? row.reference_code.trim() : '',
+    cnicMasked:
+      typeof row.cnic_masked === 'string' && row.cnic_masked.trim().length > 0
+        ? row.cnic_masked.trim()
+        : undefined,
     applicantName: String(row.applicant_name ?? row.student_name ?? row.full_name ?? 'Applicant'),
     age: ageVal,
     isMinor: typeof row.is_minor === 'boolean' ? row.is_minor : ageVal > 0 && ageVal < 18,
@@ -686,169 +695,118 @@ function isMissingRpcError(error: { code?: string; message?: string } | null | u
 
 export async function insertSupabaseAdmission(
   input: RegistrationSubmitInput,
-): Promise<RepositoryActionResult<{ application: AdminApplication }>> {
-  if (!isSupabaseConfigured || !rawSupabase) {
+): Promise<RepositoryActionResult<{ application: AdminApplication; trackingCode: string }>> {
+  if (!isSupabaseConfigured) {
     return { ok: false, error: 'Supabase is not configured.' };
   }
 
-  const payload = {
-    applicant_name: input.studentName,
-    date_of_birth: input.dateOfBirth || null,
-    age: input.age,
-    is_minor: input.isMinor,
-    gender: input.gender || null,
-    city_area: input.cityArea,
-    phone: input.studentPhone || input.guardianPhone,
-    email: input.studentEmail || input.guardianEmail || null,
-    student_phone: input.studentPhone || null,
-    student_email: input.studentEmail || null,
-    guardian_name: input.guardianName,
-    relationship: input.relationship,
-    guardian_phone: input.guardianPhone,
-    whatsapp_number: input.whatsappNumber,
-    guardian_email: input.guardianEmail || null,
-    requested_program: input.requestedProgram,
-    experience_level: input.previousExperience,
-    preferred_batch: input.preferredBatch,
-    additional_message: input.additionalMessage || null,
-    guardian_consent: input.guardianConsent,
-    privacy_consent: input.privacyConsent,
-    photography_consent: input.photographyConsent,
-    status: 'pending' as DbAdmissionStatus,
-  };
+  try {
+    const response = await fetch('/api/admissions/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
 
-  // 1. Prefer secure RPC that validates, inserts, and returns only the persisted row's
-  //    real reference_code / id without requiring a public SELECT policy on admissions.
-  const rpcRes = await rawSupabase.rpc('submit_public_admission', {
-    p_payload: payload,
-  });
+    const data = (await response.json().catch(() => null)) as {
+      ok?: boolean;
+      trackingCode?: string;
+      status?: string;
+      createdAt?: string;
+      error?: string;
+      schemaMissingHint?: boolean;
+    } | null;
 
-  if (!rpcRes.error) {
-    const row = Array.isArray(rpcRes.data)
-      ? (rpcRes.data[0] as Record<string, unknown> | undefined)
-      : (rpcRes.data as Record<string, unknown> | null);
-
-    const savedRef =
-      row && typeof row.reference_code === 'string' ? row.reference_code.trim() : '';
-
-    if (row && savedRef.length > 0) {
-      return {
-        ok: true,
-        data: {
-          application: mapAdmissionRow(
-            {
-              ...row,
-              reference_code: savedRef,
-              applicant_name: input.studentName,
-              requested_program: input.requestedProgram,
-              age: input.age,
-              is_minor: input.isMinor,
-              guardian_name: input.guardianName,
-              whatsapp_number: input.whatsappNumber,
-              guardian_phone: input.guardianPhone,
-              experience_level: input.previousExperience,
-              additional_message: input.additionalMessage || null,
-            },
-            0,
-          ),
-        },
-      };
-    }
-
-    return {
-      ok: false,
-      error: 'Admission RPC did not return a persisted reference code for the application.',
-    };
-  }
-
-  if (!isMissingRpcError(rpcRes.error)) {
-    const rpcMsg = rpcRes.error.message || 'Unable to submit admission application to Supabase.';
-    return {
-      ok: false,
-      error: rpcMsg,
-      schemaMissingHint: isSchemaColumnOrTableError(rpcMsg),
-    };
-  }
-
-  // 2. Fallback only when submit_public_admission RPC is not deployed yet and SELECT returns
-  //    the persisted database-generated reference_code. Never perform a blind insert that
-  //    leaves reference_code blank or unreturned.
-  const { data, error } = await rawSupabase
-    .from('admissions')
-    .insert(payload)
-    .select('*')
-    .single();
-
-  if (!error && data) {
-    const mapped = mapAdmissionRow(data as Record<string, unknown>, 0);
-    if (!mapped.referencePlaceholder) {
+    if (!response.ok || !data?.ok || !data.trackingCode) {
       return {
         ok: false,
-        error:
-          'Application record was saved without a generated reference code. Please apply the admissions reference_code database migration.',
-        schemaMissingHint: true,
+        error: data?.error || 'Unable to submit admission application right now.',
+        schemaMissingHint: Boolean(data?.schemaMissingHint),
       };
     }
+
     return {
       ok: true,
-      data: { application: mapped },
+      data: {
+        trackingCode: data.trackingCode,
+        application: mapAdmissionRow(
+          {
+            status: data.status ?? 'pending',
+            created_at: data.createdAt ?? new Date().toISOString(),
+            applicant_name: input.studentName,
+            requested_program: input.requestedProgram,
+            age: input.age,
+            is_minor: input.isMinor,
+            guardian_name: input.guardianName,
+            whatsapp_number: input.whatsappNumber,
+            guardian_phone: input.guardianPhone,
+            experience_level: input.previousExperience,
+            additional_message: input.additionalMessage || null,
+          },
+          0,
+        ),
+      },
     };
-  }
-
-  const isSelectRlsError =
-    error?.code === '42501' ||
-    (error?.message ?? '').toLowerCase().includes('row-level security') ||
-    (error?.message ?? '').toLowerCase().includes('permission denied');
-
-  if (isSelectRlsError) {
+  } catch {
     return {
       ok: false,
-      error:
-        'Admissions submission requires the submit_public_admission database function so a persisted reference code is generated and returned.',
-      schemaMissingHint: true,
+      error: 'Network error while submitting admission application. Please try again.',
     };
   }
-
-  const msg = error?.message ?? 'Unable to submit admission application to Supabase.';
-  return {
-    ok: false,
-    error: msg,
-    schemaMissingHint: isSchemaColumnOrTableError(msg),
-  };
 }
 
 export async function lookupSupabaseApplicationStatus(
-  referenceCode: string,
-  contactDigits: string,
+  cnic: string,
+  trackingCode: string,
 ): Promise<RepositoryActionResult<AdminApplication | null>> {
-  if (!isSupabaseConfigured || !rawSupabase) {
+  if (!isSupabaseConfigured) {
     return { ok: false, error: 'Supabase is not configured.' };
   }
 
-  const cleanRef = referenceCode.trim();
-  const cleanDigits = contactDigits.replace(/\D/g, '');
-  if (!cleanRef || cleanDigits.length < 7) {
+  const normalizedCnic = cnic.replace(/\D/g, '');
+  const normalizedCode = trackingCode.trim().toUpperCase();
+  if (!/^\d{13}$/.test(normalizedCnic) || !/^[A-Z][0-9][A-Z][0-9]$/.test(normalizedCode)) {
     return {
       ok: false,
-      error:
-        'Please enter both your persisted Application Reference ID and the phone/WhatsApp number submitted on your form.',
+      error: 'Please enter a valid 13-digit CNIC and 4-character tracking code (e.g., A7K3).',
     };
   }
 
-  const rpcRes = await rawSupabase.rpc('lookup_application_status', {
-    p_reference_code: cleanRef,
-    p_contact_digits: cleanDigits,
-  });
+  try {
+    const response = await fetch('/api/admissions/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cnic: normalizedCnic,
+        trackingCode: normalizedCode,
+      }),
+    });
 
-  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-    const first = rpcRes.data[0] as Record<string, unknown> | undefined;
-    if (!first) return { ok: true, data: null };
+    const data = (await response.json().catch(() => null)) as {
+      ok?: boolean;
+      found?: boolean;
+      status?: string;
+      createdAt?: string | null;
+      error?: string;
+      schemaMissingHint?: boolean;
+    } | null;
+
+    if (!response.ok || !data?.ok) {
+      return {
+        ok: false,
+        error: data?.error || 'Unable to verify application status right now.',
+        schemaMissingHint: Boolean(data?.schemaMissingHint),
+      };
+    }
+
+    if (!data.found || !data.status) {
+      return { ok: true, data: null };
+    }
+
     return {
       ok: true,
       data: {
         id: '',
-        referencePlaceholder:
-          typeof first.reference_code === 'string' ? first.reference_code.trim() : '',
+        referencePlaceholder: '',
         applicantName: '',
         age: 0,
         isMinor: false,
@@ -856,30 +814,18 @@ export async function lookupSupabaseApplicationStatus(
         contactPlaceholder: '',
         requestedProgram: '',
         experienceLevel: '',
-        submittedLabel: formatReadableDate(first.created_at),
-        status: mapDbAdmissionStatusToUi(
-          typeof first.status === 'string' ? first.status : 'pending',
-        ),
+        submittedLabel: formatReadableDate(data.createdAt ?? ''),
+        status: mapDbAdmissionStatusToUi(data.status),
         reviewerNotes: '',
         convertedToStudent: false,
       },
     };
-  }
-
-  if (rpcRes.error && !isMissingRpcError(rpcRes.error)) {
+  } catch {
     return {
       ok: false,
-      error: rpcRes.error.message || 'Unable to verify application status.',
-      schemaMissingHint: isSchemaColumnOrTableError(rpcRes.error.message ?? ''),
+      error: 'Network error while checking application status. Please try again.',
     };
   }
-
-  return {
-    ok: false,
-    error:
-      'Application status tracking is not enabled in Supabase yet (missing lookup_application_status RPC).',
-    schemaMissingHint: true,
-  };
 }
 
 interface VerifiedAdminClient {
@@ -890,7 +836,7 @@ interface VerifiedAdminClient {
 }
 
 async function verifyAdminSupabaseClient(
-  operation: 'insert' | 'update' | 'delete',
+  operation: 'select' | 'insert' | 'update' | 'delete',
 ): Promise<RepositoryActionResult<VerifiedAdminClient>> {
   await initSupabaseClient();
 
@@ -1744,4 +1690,263 @@ export async function saveSupabaseCmsSnapshot(
 
   return { ok: true };
 }
+
+function normalizeReviewStatus(raw: unknown): ReviewModerationStatus {
+  const val = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (val === 'approved' || val === 'rejected' || val === 'pending') {
+    return val;
+  }
+  return 'pending';
+}
+
+function mapAdminReviewRow(row: Record<string, unknown>, index: number): AdminModeratedReview {
+  const numericRating = Number(row.rating);
+  const rating =
+    Number.isInteger(numericRating) && numericRating >= 1 && numericRating <= 5
+      ? numericRating
+      : 5;
+
+  return {
+    id: String(row.id ?? `rev-${index}`),
+    reviewerName: typeof row.reviewer_name === 'string' ? row.reviewer_name.trim() : '',
+    rating,
+    reviewText: typeof row.review_text === 'string' ? row.review_text.trim() : '',
+    status: normalizeReviewStatus(row.status),
+    createdAt: typeof row.created_at === 'string' ? row.created_at : '',
+    moderatedAt: typeof row.moderated_at === 'string' ? row.moderated_at : null,
+    moderatedBy: typeof row.moderated_by === 'string' ? row.moderated_by : null,
+  };
+}
+
+export async function fetchApprovedSupabaseReviews(): Promise<
+  RepositoryActionResult<PublicApprovedReview[]>
+> {
+  await initSupabaseClient();
+  if (!isSupabaseConfigured || !rawSupabase) {
+    return { ok: false, error: 'Supabase is not configured.' };
+  }
+
+  const { data, error } = await rawSupabase.rpc('get_approved_reviews');
+  if (error) {
+    const missing = isMissingRpcError(error) || isSchemaColumnOrTableError(error.message ?? '');
+    return {
+      ok: false,
+      error: error.message || 'Unable to load approved reviews.',
+      schemaMissingHint: missing,
+    };
+  }
+
+  const rows = Array.isArray(data) ? data : [];
+  const mapped: PublicApprovedReview[] = rows
+    .map((item, idx) => {
+      const row = item as Record<string, unknown>;
+      const rating = Number(row.rating);
+      const reviewerName =
+        typeof row.reviewer_name === 'string' ? row.reviewer_name.trim() : '';
+      const reviewText = typeof row.review_text === 'string' ? row.review_text.trim() : '';
+      if (
+        !reviewerName ||
+        !reviewText ||
+        !Number.isInteger(rating) ||
+        rating < 1 ||
+        rating > 5
+      ) {
+        return null;
+      }
+      return {
+        id: String(row.id ?? `pub-rev-${idx}`),
+        reviewerName,
+        rating,
+        reviewText,
+        createdAt: typeof row.created_at === 'string' ? row.created_at : '',
+      };
+    })
+    .filter((item): item is PublicApprovedReview => item !== null);
+
+  return { ok: true, data: mapped };
+}
+
+export async function submitPublicSupabaseReview(input: {
+  reviewerName: string;
+  rating: number;
+  reviewText: string;
+}): Promise<RepositoryActionResult> {
+  await initSupabaseClient();
+  if (!isSupabaseConfigured || !rawSupabase) {
+    return {
+      ok: false,
+      error: 'Online review submissions are currently unavailable because the database is not configured.',
+    };
+  }
+
+  const reviewerName = input.reviewerName.trim();
+  const reviewText = input.reviewText.trim();
+  const rating = Math.trunc(input.rating);
+
+  if (reviewerName.length < 2 || reviewerName.length > 80) {
+    return { ok: false, error: 'Please enter your name (2 to 80 characters).' };
+  }
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    return { ok: false, error: 'Please select a star rating between 1 and 5.' };
+  }
+  if (reviewText.length < 10 || reviewText.length > 1000) {
+    return { ok: false, error: 'Please write a review between 10 and 1000 characters.' };
+  }
+  if (containsUnsafeHtml([reviewerName, reviewText])) {
+    return { ok: false, error: 'HTML tags (< or >) are not permitted.' };
+  }
+
+  // Insert without .select() / RETURNING so anonymous users never require SELECT access.
+  const { error } = await rawSupabase.from('reviews').insert({
+    reviewer_name: reviewerName,
+    rating,
+    review_text: reviewText,
+    status: 'pending' as ReviewModerationStatus,
+  });
+
+  if (error) {
+    const missing = isSchemaColumnOrTableError(error.message ?? '');
+    const permissionDenied = isPermissionOrRlsError(error);
+    return {
+      ok: false,
+      error: missing
+        ? 'Reviews table is not deployed in Supabase yet. Apply reviews_moderation_migration.sql first.'
+        : permissionDenied
+          ? 'Review submission was blocked by database permissions. Please ensure reviews_moderation_migration.sql has been applied.'
+          : error.message || 'Unable to submit your review right now.',
+      schemaMissingHint: missing,
+      permissionDenied,
+    };
+  }
+
+  return { ok: true };
+}
+
+export async function fetchAdminSupabaseReviews(): Promise<
+  RepositoryActionResult<AdminModeratedReview[]>
+> {
+  const authCheck = await verifyAdminSupabaseClient('select');
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+      permissionDenied: authCheck.permissionDenied,
+      suggestedSql: authCheck.suggestedSql,
+    };
+  }
+
+  const { data, error } = await authCheck.data.client
+    .from('reviews')
+    .select('id, reviewer_name, rating, review_text, status, created_at, moderated_at, moderated_by')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    const missing = isSchemaColumnOrTableError(error.message ?? '');
+    const permissionDenied = isPermissionOrRlsError(error);
+    return {
+      ok: false,
+      error: `reviews: ${error.message}`,
+      schemaMissingHint: missing,
+      permissionDenied,
+    };
+  }
+
+  return {
+    ok: true,
+    data: (data ?? []).map((row, idx) => mapAdminReviewRow(row as Record<string, unknown>, idx)),
+  };
+}
+
+export async function moderateSupabaseReview(
+  id: string,
+  decision: 'approved' | 'rejected',
+): Promise<RepositoryActionResult<AdminModeratedReview>> {
+  const cleanId = normalizeNullableUuid(id);
+  if (!cleanId) {
+    return { ok: false, error: 'Invalid review ID (expected UUID).' };
+  }
+
+  const authCheck = await verifyAdminSupabaseClient('update');
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+      permissionDenied: authCheck.permissionDenied,
+      suggestedSql: authCheck.suggestedSql,
+    };
+  }
+
+  const { data, error } = await authCheck.data.client
+    .from('reviews')
+    .update({
+      status: decision,
+      moderated_at: new Date().toISOString(),
+      moderated_by: authCheck.data.userId,
+    })
+    .eq('id', cleanId)
+    .select('id, reviewer_name, rating, review_text, status, created_at, moderated_at, moderated_by')
+    .single();
+
+  if (error || !data) {
+    const msg = error?.message ?? 'Failed to update review moderation status.';
+    return {
+      ok: false,
+      error: `reviews: ${msg}`,
+      schemaMissingHint: isSchemaColumnOrTableError(msg),
+      permissionDenied: isPermissionOrRlsError(error),
+    };
+  }
+
+  return {
+    ok: true,
+    data: mapAdminReviewRow(data as Record<string, unknown>, 0),
+  };
+}
+
+export async function deleteSupabaseReview(id: string): Promise<RepositoryActionResult> {
+  const cleanId = normalizeNullableUuid(id);
+  if (!cleanId) {
+    return { ok: false, error: 'Invalid review ID (expected UUID).' };
+  }
+
+  const authCheck = await verifyAdminSupabaseClient('delete');
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+      permissionDenied: authCheck.permissionDenied,
+      suggestedSql: authCheck.suggestedSql,
+    };
+  }
+
+  const { data, error } = await authCheck.data.client
+    .from('reviews')
+    .delete()
+    .eq('id', cleanId)
+    .select('id');
+
+  if (error) {
+    const msg = error.message ?? 'Failed to delete review.';
+    return {
+      ok: false,
+      error: `reviews: ${msg}`,
+      schemaMissingHint: isSchemaColumnOrTableError(msg),
+      permissionDenied: isPermissionOrRlsError(error),
+    };
+  }
+
+  if (!data || data.length === 0) {
+    return {
+      ok: false,
+      error: 'reviews: 0 rows deleted. Either the review no longer exists or admin DELETE policy blocked it.',
+      permissionDenied: true,
+    };
+  }
+
+  return { ok: true };
+}
+
 

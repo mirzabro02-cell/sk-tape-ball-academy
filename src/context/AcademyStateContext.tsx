@@ -59,7 +59,7 @@ import type {
   AdmissionDecisionStatus,
 } from '@/src/types/admin';
 import { createManagedMedia, type ManagedMediaValue } from '@/src/types/media';
-import { sanitizeExternalUrl } from '@/src/utils/validation';
+import { formatCnicMasked, normalizeCnic, normalizeTrackingCode, sanitizeExternalUrl } from '@/src/utils/validation';
 
 export interface AcademySocialLinks {
   facebook: string;
@@ -93,6 +93,7 @@ export const PUBLIC_PAGE_HERO_DEFINITIONS: PublicPageHeroDefinition[] = [
   { key: 'matches', label: 'Matches & Results', path: '/matches' },
   { key: 'achievements', label: 'Achievements', path: '/achievements' },
   { key: 'gallery', label: 'Gallery', path: '/gallery' },
+  { key: 'reviews', label: 'Reviews', path: '/reviews' },
   { key: 'updates', label: 'Updates & News', path: '/updates' },
   { key: 'contact', label: 'Contact Us', path: '/contact' },
   { key: 'admissions', label: 'Admissions', path: '/admissions' },
@@ -367,6 +368,12 @@ const DEFAULT_SITE_SETTINGS: AcademySiteSettings = {
       'https://images.unsplash.com/photo-1779623283546-2f337cf24c85?auto=format&fit=crop&w=2200&q=85',
       { fit: 'cover', posX: 62, posY: 42, scale: 1 },
     ),
+    reviews: createManagedMedia(heroImg, {
+      fit: 'cover',
+      posX: 60,
+      posY: 42,
+      scale: 1,
+    }),
     admissions: createManagedMedia(
       'https://images.unsplash.com/photo-1761757107088-9089fe9ad094?auto=format&fit=crop&w=2200&q=85',
       { fit: 'cover', posX: 64, posY: 42, scale: 1 },
@@ -1325,10 +1332,10 @@ export interface AcademyStateContextValue {
   syncCoreRecords: () => Promise<RepositoryActionResult>;
   submitAdmission: (
     input: RegistrationSubmitInput,
-  ) => Promise<RepositoryActionResult<{ application: AdminApplication }>>;
+  ) => Promise<RepositoryActionResult<{ application: AdminApplication; trackingCode: string }>>;
   lookupApplication: (
-    referenceCode: string,
-    contactDigits: string,
+    cnic: string,
+    trackingCode: string,
   ) => Promise<RepositoryActionResult<AdminApplication | null>>;
   saveStudent: (
     input: Omit<AdminStudent, 'id' | 'joinedLabel'>,
@@ -1460,6 +1467,14 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const matchesTableAvailableRef = useRef<boolean>(false);
   const feeTablesAvailableRef = useRef<boolean | null>(null);
+  const localPreviewTrackingRef = useRef<
+    Array<{
+      cnicDigits: string;
+      trackingCode: string;
+      status: AdmissionDecisionStatus;
+      submittedLabel: string;
+    }>
+  >([]);
 
   const commitState = useCallback(
     (updater: AcademyPersistedState | ((prev: AcademyPersistedState) => AcademyPersistedState)) => {
@@ -1473,7 +1488,11 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const snapshotWithoutAdmissions: AcademyPersistedState = {
+        ...state,
+        applications: [],
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshotWithoutAdmissions));
       if (storageError) setStorageError(null);
     } catch {
       setStorageError(
@@ -1764,24 +1783,46 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
 
   async function submitAdmission(
     input: RegistrationSubmitInput,
-  ): Promise<RepositoryActionResult<{ application: AdminApplication }>> {
+  ): Promise<RepositoryActionResult<{ application: AdminApplication; trackingCode: string }>> {
     if (isSupabaseConfigured) {
       const res = await insertSupabaseAdmission(input);
       if (!res.ok || !res.data) {
         setDbError(res.error ?? 'Admission submission failed.');
         return res;
       }
-      setState((prev) => ({
-        ...prev,
-        applications: [res.data!.application, ...prev.applications],
-      }));
       return res;
     }
 
-    const localRef = `LOCAL-APP-${Math.floor(100000 + Math.random() * 900000)}`;
+    const pickUnbiasedChar = (alphabet: string): string => {
+      const limit = Math.floor(256 / alphabet.length) * alphabet.length;
+      const buf = new Uint8Array(1);
+      while (true) {
+        window.crypto.getRandomValues(buf);
+        if (buf[0] < limit) {
+          return alphabet[buf[0] % alphabet.length];
+        }
+      }
+    };
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const digits = '0123456789';
+    const localTrackingCode =
+      pickUnbiasedChar(letters) +
+      pickUnbiasedChar(digits) +
+      pickUnbiasedChar(letters) +
+      pickUnbiasedChar(digits);
+
+    const normalizedCnic = normalizeCnic(input.cnic);
+    const maskedCnic = formatCnicMasked(normalizedCnic);
+    const submittedLabel = new Date().toLocaleDateString('en-PK', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
     const localApp: AdminApplication = {
       id: `app-${Date.now()}`,
-      referencePlaceholder: localRef,
+      referencePlaceholder: `ADM-LOCAL-${localTrackingCode}`,
+      cnicMasked: maskedCnic || undefined,
       applicantName: input.studentName,
       age: input.age,
       isMinor: input.isMinor,
@@ -1789,38 +1830,61 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       contactPlaceholder: input.whatsappNumber || input.guardianPhone,
       requestedProgram: input.requestedProgram,
       experienceLevel: input.previousExperience,
-      submittedLabel: new Date().toLocaleDateString('en-PK', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      }),
+      submittedLabel,
       status: 'Pending',
       reviewerNotes: input.additionalMessage
         ? `Applicant note: ${input.additionalMessage} (Window: ${input.preferredBatch})`
         : `Preferred window: ${input.preferredBatch} · City/Area: ${input.cityArea}`,
       convertedToStudent: false,
     };
+    localPreviewTrackingRef.current.unshift({
+      cnicDigits: normalizedCnic,
+      trackingCode: localTrackingCode,
+      status: 'Pending',
+      submittedLabel,
+    });
     setState((prev) => ({ ...prev, applications: [localApp, ...prev.applications] }));
-    return { ok: true, data: { application: localApp }, localOnly: true };
+    return {
+      ok: true,
+      data: { application: localApp, trackingCode: localTrackingCode },
+      localOnly: true,
+    };
   }
 
   async function lookupApplication(
-    referenceCode: string,
-    contactDigits: string,
+    cnic: string,
+    trackingCode: string,
   ): Promise<RepositoryActionResult<AdminApplication | null>> {
     if (isSupabaseConfigured) {
-      return lookupSupabaseApplicationStatus(referenceCode, contactDigits);
+      return lookupSupabaseApplicationStatus(cnic, trackingCode);
     }
 
-    const targetRef = referenceCode.trim().toLowerCase();
-    const found = state.applications.find((app) => {
-      const refMatch = app.referencePlaceholder.trim().toLowerCase() === targetRef;
-      if (!refMatch) return false;
-      if (!contactDigits) return true;
-      const storedDigits = app.contactPlaceholder.replace(/\D/g, '');
-      return !storedDigits || storedDigits.endsWith(contactDigits.slice(-7));
-    });
-    return { ok: true, data: found ?? null };
+    const targetCnic = normalizeCnic(cnic);
+    const targetCode = normalizeTrackingCode(trackingCode);
+    const matched = localPreviewTrackingRef.current.find(
+      (entry) => entry.cnicDigits === targetCnic && entry.trackingCode === targetCode,
+    );
+    if (!matched) {
+      return { ok: true, data: null };
+    }
+    return {
+      ok: true,
+      data: {
+        id: '',
+        referencePlaceholder: '',
+        applicantName: '',
+        age: 0,
+        isMinor: false,
+        guardianName: '',
+        contactPlaceholder: '',
+        requestedProgram: '',
+        experienceLevel: '',
+        submittedLabel: matched.submittedLabel,
+        status: matched.status,
+        reviewerNotes: '',
+        convertedToStudent: false,
+      },
+    };
   }
 
   async function saveStudent(

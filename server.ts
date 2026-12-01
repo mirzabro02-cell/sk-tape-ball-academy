@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +40,7 @@ const PUBLIC_SITEMAP_PATHS = [
   '/schedule',
   '/matches',
   '/achievements',
+  '/reviews',
   '/gallery',
   '/updates',
   '/admissions',
@@ -52,7 +54,7 @@ const APP_ROUTE_PATTERNS: RegExp[] = [
   /^\/(?:programs|coaches|matches|players)\/[^/]+\/?$/,
   /^\/(?:privacy-policy|privacy|terms|admission-policy|refund-policy|child-safety|photography-consent)\/?$/,
   /^\/(?:register|registration-confirmation|application-status|login|forgot-password|reset-password|maintenance-preview)\/?$/,
-  /^\/sk-portal(?:\/(?:login|students|coaches|programs|batches|schedules|schedule|admissions|fees|attendance|matches|achievements|gallery|testimonials|blog|website-content|reports|maintenance|settings))?\/?$/,
+  /^\/sk-portal(?:\/(?:login|students|coaches|programs|batches|schedules|schedule|admissions|fees|attendance|matches|achievements|gallery|reviews|testimonials|blog|website-content|reports|maintenance|settings))?\/?$/,
 ];
 
 function isKnownAppPath(pathname: string): boolean {
@@ -318,6 +320,438 @@ async function startServer() {
     const config = getPublicSupabaseConfig();
     res.setHeader('Cache-Control', 'no-store, max-age=0');
     res.json({ ok: true, supabaseConfigured: config.configured });
+  });
+
+  app.use('/api/admissions', express.json({ limit: '64kb' }));
+
+  interface RateWindowRecord {
+    failures: number;
+    firstFailureAt: number;
+    lastFailureAt: number;
+    blockedUntil: number;
+  }
+
+  const lookupRateStore = new Map<string, RateWindowRecord>();
+  const submitRateStore = new Map<string, { count: number; resetAt: number }>();
+  const LOOKUP_WINDOW_MS = 15 * 60 * 1000;
+  const SUBMIT_WINDOW_MS = 15 * 60 * 1000;
+  const MAX_SUBMIT_PER_WINDOW = 15;
+
+  function sha256Hex(value: string): string {
+    return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+  }
+
+  function getClientIpHash(req: Request): string {
+    const forwarded = req.headers['x-forwarded-for'];
+    const firstForwarded = Array.isArray(forwarded)
+      ? forwarded[0]
+      : typeof forwarded === 'string'
+        ? forwarded.split(',')[0]
+        : '';
+    const rawIp = (firstForwarded || req.ip || req.socket.remoteAddress || 'unknown').trim();
+    return sha256Hex(`ip:${rawIp}`);
+  }
+
+  function pruneExpiredRateEntries(now: number) {
+    if (lookupRateStore.size > 2000) {
+      for (const [k, rec] of lookupRateStore.entries()) {
+        if (now - rec.lastFailureAt > LOOKUP_WINDOW_MS && rec.blockedUntil <= now) {
+          lookupRateStore.delete(k);
+        }
+      }
+    }
+    if (submitRateStore.size > 2000) {
+      for (const [k, rec] of submitRateStore.entries()) {
+        if (rec.resetAt <= now) {
+          submitRateStore.delete(k);
+        }
+      }
+    }
+  }
+
+  function getActiveBlockRemainingSeconds(keys: string[], now: number): number {
+    let maxRemainingMs = 0;
+    for (const key of keys) {
+      const rec = lookupRateStore.get(key);
+      if (rec && rec.blockedUntil > now) {
+        maxRemainingMs = Math.max(maxRemainingMs, rec.blockedUntil - now);
+      }
+    }
+    return maxRemainingMs > 0 ? Math.ceil(maxRemainingMs / 1000) : 0;
+  }
+
+  function recordLookupFailure(keys: string[], now: number): {
+    delayMs: number;
+    blockedSeconds: number;
+  } {
+    let highestFailures = 0;
+    let highestBlockMs = 0;
+
+    for (const key of keys) {
+      const existing = lookupRateStore.get(key);
+      const expired = !existing || (now - existing.firstFailureAt > LOOKUP_WINDOW_MS && existing.blockedUntil <= now);
+      const failures = expired ? 1 : existing.failures + 1;
+      const firstFailureAt = expired ? now : existing.firstFailureAt;
+
+      let blockDurationMs = 0;
+      if (failures >= 12) {
+        blockDurationMs = 15 * 60 * 1000;
+      } else if (failures >= 8) {
+        blockDurationMs = 5 * 60 * 1000;
+      } else if (failures >= 5) {
+        blockDurationMs = 30 * 1000;
+      }
+
+      const blockedUntil = blockDurationMs > 0 ? now + blockDurationMs : existing?.blockedUntil ?? 0;
+      lookupRateStore.set(key, {
+        failures,
+        firstFailureAt,
+        lastFailureAt: now,
+        blockedUntil,
+      });
+
+      highestFailures = Math.max(highestFailures, failures);
+      if (blockedUntil > now) {
+        highestBlockMs = Math.max(highestBlockMs, blockedUntil - now);
+      }
+    }
+
+    const delayMs = Math.min(4000, highestFailures * 500);
+    return {
+      delayMs,
+      blockedSeconds: highestBlockMs > 0 ? Math.ceil(highestBlockMs / 1000) : 0,
+    };
+  }
+
+  function sleepMs(ms: number): Promise<void> {
+    if (ms <= 0) return Promise.resolve();
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function getServerSupabaseHeaders(anonKey: string): Record<string, string> {
+    const serverKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || anonKey;
+    return {
+      'Content-Type': 'application/json',
+      apikey: serverKey,
+      Authorization: `Bearer ${serverKey}`,
+    };
+  }
+
+  function isValidRawCnicInput(raw: unknown): string | null {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed || !/^[\d\s-]+$/.test(trimmed)) return null;
+    const digits = trimmed.replace(/\D/g, '');
+    return /^\d{13}$/.test(digits) ? digits : null;
+  }
+
+  function normalizeTrackingCodeInput(raw: unknown): string | null {
+    if (typeof raw !== 'string') return null;
+    const upper = raw.trim().toUpperCase();
+    return /^[A-Z][0-9][A-Z][0-9]$/.test(upper) ? upper : null;
+  }
+
+  app.post('/api/admissions/submit', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    const now = Date.now();
+    pruneExpiredRateEntries(now);
+
+    const config = getPublicSupabaseConfig();
+    if (!config.configured || !config.url || !config.anonKey) {
+      res.status(503).json({
+        ok: false,
+        error: config.error || 'Supabase is not configured on the server.',
+      });
+      return;
+    }
+
+    const ipKey = getClientIpHash(req);
+    const submitRec = submitRateStore.get(ipKey);
+    if (submitRec && submitRec.resetAt > now && submitRec.count >= MAX_SUBMIT_PER_WINDOW) {
+      const retryAfterSeconds = Math.ceil((submitRec.resetAt - now) / 1000);
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      res.status(429).json({
+        ok: false,
+        rateLimited: true,
+        retryAfterSeconds,
+        error: 'Too many registration submissions. Please wait before submitting again.',
+      });
+      return;
+    }
+    submitRateStore.set(ipKey, {
+      count: submitRec && submitRec.resetAt > now ? submitRec.count + 1 : 1,
+      resetAt: submitRec && submitRec.resetAt > now ? submitRec.resetAt : now + SUBMIT_WINDOW_MS,
+    });
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const normalizedCnic = isValidRawCnicInput(body.cnic);
+    if (!normalizedCnic) {
+      res.status(400).json({
+        ok: false,
+        error: 'Please enter a valid 13-digit CNIC (Parent/Guardian CNIC for applicants under 18).',
+      });
+      return;
+    }
+
+    const payload = {
+      applicant_name: typeof body.studentName === 'string' ? body.studentName.trim() : '',
+      date_of_birth: typeof body.dateOfBirth === 'string' ? body.dateOfBirth.trim() : null,
+      age: typeof body.age === 'number' && Number.isFinite(body.age) ? body.age : 0,
+      is_minor: Boolean(body.isMinor),
+      gender: typeof body.gender === 'string' && body.gender.trim() ? body.gender.trim() : null,
+      city_area: typeof body.cityArea === 'string' ? body.cityArea.trim() : '',
+      phone:
+        (typeof body.studentPhone === 'string' && body.studentPhone.trim()) ||
+        (typeof body.guardianPhone === 'string' ? body.guardianPhone.trim() : ''),
+      email:
+        (typeof body.studentEmail === 'string' && body.studentEmail.trim()) ||
+        (typeof body.guardianEmail === 'string' && body.guardianEmail.trim()) ||
+        null,
+      student_phone:
+        typeof body.studentPhone === 'string' && body.studentPhone.trim()
+          ? body.studentPhone.trim()
+          : null,
+      student_email:
+        typeof body.studentEmail === 'string' && body.studentEmail.trim()
+          ? body.studentEmail.trim()
+          : null,
+      guardian_name: typeof body.guardianName === 'string' ? body.guardianName.trim() : '',
+      relationship: typeof body.relationship === 'string' ? body.relationship.trim() : '',
+      guardian_phone: typeof body.guardianPhone === 'string' ? body.guardianPhone.trim() : '',
+      whatsapp_number: typeof body.whatsappNumber === 'string' ? body.whatsappNumber.trim() : '',
+      guardian_email:
+        typeof body.guardianEmail === 'string' && body.guardianEmail.trim()
+          ? body.guardianEmail.trim()
+          : null,
+      cnic: normalizedCnic,
+      requested_program:
+        typeof body.requestedProgram === 'string' ? body.requestedProgram.trim() : '',
+      experience_level:
+        typeof body.previousExperience === 'string' ? body.previousExperience.trim() : '',
+      preferred_batch: typeof body.preferredBatch === 'string' ? body.preferredBatch.trim() : '',
+      additional_message:
+        typeof body.additionalMessage === 'string' && body.additionalMessage.trim()
+          ? body.additionalMessage.trim()
+          : null,
+      guardian_consent: Boolean(body.guardianConsent),
+      privacy_consent: Boolean(body.privacyConsent),
+      photography_consent: Boolean(body.photographyConsent),
+      status: 'pending',
+    };
+
+    try {
+      const rpcResponse = await fetch(`${config.url}/rest/v1/rpc/submit_public_admission`, {
+        method: 'POST',
+        headers: getServerSupabaseHeaders(config.anonKey),
+        body: JSON.stringify({ p_payload: payload }),
+      });
+
+      const responseData = (await rpcResponse.json().catch(() => null)) as
+        | Record<string, unknown>
+        | Record<string, unknown>[]
+        | null;
+
+      if (!rpcResponse.ok) {
+        const errObj =
+          responseData && !Array.isArray(responseData) ? responseData : ({} as Record<string, unknown>);
+        const code = typeof errObj.code === 'string' ? errObj.code.toUpperCase() : '';
+        const msg =
+          typeof errObj.message === 'string'
+            ? errObj.message
+            : 'Unable to submit registration right now.';
+        const lowerMsg = msg.toLowerCase();
+        const schemaMissingHint =
+          code === 'PGRST202' ||
+          code === '42883' ||
+          code === 'PGRST204' ||
+          code === '42703' ||
+          lowerMsg.includes('does not exist') ||
+          lowerMsg.includes('could not find');
+
+        res.status(schemaMissingHint ? 503 : 400).json({
+          ok: false,
+          schemaMissingHint,
+          error: schemaMissingHint
+            ? 'Admissions CNIC & tracking code database migration has not been applied yet. Review and apply admissions_cnic_tracking_migration.sql.'
+            : msg,
+        });
+        return;
+      }
+
+      const row = Array.isArray(responseData) ? responseData[0] : responseData;
+      const trackingCode =
+        row && typeof row.tracking_code === 'string' ? row.tracking_code.trim().toUpperCase() : '';
+
+      if (!row || !/^[A-Z][0-9][A-Z][0-9]$/.test(trackingCode)) {
+        res.status(503).json({
+          ok: false,
+          schemaMissingHint: true,
+          error:
+            'Registration did not return a private tracking code. Ensure admissions_cnic_tracking_migration.sql has been applied.',
+        });
+        return;
+      }
+
+      res.status(201).json({
+        ok: true,
+        trackingCode,
+        status: typeof row.status === 'string' ? row.status : 'pending',
+        createdAt: typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
+      });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        error: 'Unable to reach registration service. Please try again shortly.',
+      });
+    }
+  });
+
+  app.post('/api/admissions/track', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    const now = Date.now();
+    pruneExpiredRateEntries(now);
+
+    const config = getPublicSupabaseConfig();
+    if (!config.configured || !config.url || !config.anonKey) {
+      res.status(503).json({
+        ok: false,
+        error: config.error || 'Supabase is not configured on the server.',
+      });
+      return;
+    }
+
+    const ipKey = getClientIpHash(req);
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const normalizedCnic = isValidRawCnicInput(body.cnic);
+    const normalizedCode = normalizeTrackingCodeInput(body.trackingCode);
+
+    const rateKeys = normalizedCnic ? [ipKey, `cnic:${sha256Hex(normalizedCnic)}`] : [ipKey];
+    const activeBlock = getActiveBlockRemainingSeconds(rateKeys, now);
+    if (activeBlock > 0) {
+      res.setHeader('Retry-After', String(activeBlock));
+      res.status(429).json({
+        ok: false,
+        rateLimited: true,
+        retryAfterSeconds: activeBlock,
+        error: `Too many verification attempts. Please wait ${activeBlock} seconds before trying again.`,
+      });
+      return;
+    }
+
+    if (!normalizedCnic || !normalizedCode) {
+      const penalty = recordLookupFailure([ipKey], now);
+      await sleepMs(penalty.delayMs);
+      if (penalty.blockedSeconds > 0) {
+        res.setHeader('Retry-After', String(penalty.blockedSeconds));
+        res.status(429).json({
+          ok: false,
+          rateLimited: true,
+          retryAfterSeconds: penalty.blockedSeconds,
+          error: `Too many verification attempts. Please wait ${penalty.blockedSeconds} seconds before trying again.`,
+        });
+        return;
+      }
+      res.status(400).json({
+        ok: false,
+        error: 'Please enter a valid 13-digit CNIC and 4-character tracking code (e.g., A7K3).',
+      });
+      return;
+    }
+
+    try {
+      const rpcResponse = await fetch(`${config.url}/rest/v1/rpc/lookup_application_status`, {
+        method: 'POST',
+        headers: getServerSupabaseHeaders(config.anonKey),
+        body: JSON.stringify({
+          p_cnic: normalizedCnic,
+          p_tracking_code: normalizedCode,
+          p_client_key: ipKey,
+        }),
+      });
+
+      const responseData = (await rpcResponse.json().catch(() => null)) as
+        | Record<string, unknown>
+        | Record<string, unknown>[]
+        | null;
+
+      if (!rpcResponse.ok) {
+        const errObj =
+          responseData && !Array.isArray(responseData) ? responseData : ({} as Record<string, unknown>);
+        const code = typeof errObj.code === 'string' ? errObj.code.toUpperCase() : '';
+        const msg =
+          typeof errObj.message === 'string'
+            ? errObj.message
+            : 'Unable to verify application status right now.';
+        const lowerMsg = msg.toLowerCase();
+        const schemaMissingHint =
+          code === 'PGRST202' ||
+          code === '42883' ||
+          code === 'PGRST204' ||
+          lowerMsg.includes('does not exist') ||
+          lowerMsg.includes('could not find');
+
+        res.status(schemaMissingHint ? 503 : 500).json({
+          ok: false,
+          schemaMissingHint,
+          error: schemaMissingHint
+            ? 'Application status tracking requires applying admissions_cnic_tracking_migration.sql in Supabase.'
+            : 'Unable to verify application status right now.',
+        });
+        return;
+      }
+
+      const row = Array.isArray(responseData) ? responseData[0] : responseData;
+      if (row && row.rate_limited === true) {
+        const retryAfter =
+          typeof row.retry_after_seconds === 'number' && row.retry_after_seconds > 0
+            ? Math.ceil(row.retry_after_seconds)
+            : 60;
+        res.setHeader('Retry-After', String(retryAfter));
+        res.status(429).json({
+          ok: false,
+          rateLimited: true,
+          retryAfterSeconds: retryAfter,
+          error: `Too many verification attempts. Please wait ${retryAfter} seconds before trying again.`,
+        });
+        return;
+      }
+
+      if (row && row.found === true && typeof row.status === 'string') {
+        for (const k of rateKeys) {
+          lookupRateStore.delete(k);
+        }
+        res.status(200).json({
+          ok: true,
+          found: true,
+          status: row.status,
+          createdAt: typeof row.created_at === 'string' ? row.created_at : null,
+        });
+        return;
+      }
+
+      const penalty = recordLookupFailure(rateKeys, Date.now());
+      await sleepMs(penalty.delayMs);
+      if (penalty.blockedSeconds > 0) {
+        res.setHeader('Retry-After', String(penalty.blockedSeconds));
+        res.status(429).json({
+          ok: false,
+          rateLimited: true,
+          retryAfterSeconds: penalty.blockedSeconds,
+          error: `Too many verification attempts. Please wait ${penalty.blockedSeconds} seconds before trying again.`,
+        });
+        return;
+      }
+
+      res.status(200).json({
+        ok: true,
+        found: false,
+      });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        error: 'Unable to reach application tracking service. Please try again shortly.',
+      });
+    }
   });
 
   if (!isProduction) {

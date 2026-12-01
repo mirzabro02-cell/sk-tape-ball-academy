@@ -20,6 +20,8 @@ const ROUTE_DESCRIPTIONS: Record<string, string> = {
     'Achievements and player highlights published by SK Tape Ball Academy.',
   '/gallery':
     'Training session visuals and academy highlights from SK Tape Ball Academy.',
+  '/reviews':
+    'Verified player and guardian reviews published for SK Tape Ball Academy.',
   '/updates':
     'Official announcements, training updates, and academy notices published by SK Tape Ball Academy.',
   '/admissions':
@@ -60,6 +62,7 @@ const KNOWN_APP_PATHS = new Set([
   '/matches',
   '/achievements',
   '/gallery',
+  '/reviews',
   '/updates',
   '/blog',
   '/admissions',
@@ -89,7 +92,7 @@ function isKnownAppPath(pathname: string): boolean {
   return (
     KNOWN_APP_PATHS.has(normalizedPath) ||
     /^\/(?:programs|coaches|matches|players)\/[^/]+$/.test(normalizedPath) ||
-    /^\/sk-portal\/(?:students|coaches|programs|batches|schedules|schedule|admissions|fees|attendance|matches|achievements|gallery|testimonials|blog|website-content|reports|maintenance|settings)$/.test(normalizedPath)
+    /^\/sk-portal\/(?:students|coaches|programs|batches|schedules|schedule|admissions|fees|attendance|matches|achievements|gallery|reviews|testimonials|blog|website-content|reports|maintenance|settings)$/.test(normalizedPath)
   );
 }
 

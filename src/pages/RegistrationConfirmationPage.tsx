@@ -1,47 +1,69 @@
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
+  Check,
   CheckCircle2,
-  ClipboardCheck,
+  Copy,
   Home,
+  ShieldCheck,
 } from 'lucide-react';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { AccountPageShell } from '@/src/components/account/AccountPageShell';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
 
+interface ConfirmationLocationState {
+  confirmed?: boolean;
+  trackingCode?: string;
+  studentName?: string;
+  localOnly?: boolean;
+}
+
 export function RegistrationConfirmationPage() {
   useDocumentTitle('Registration Confirmation');
   const location = useLocation();
-  const [searchParams] = useSearchParams();
+  const [copied, setCopied] = useState(false);
 
-  const rawRef = (searchParams.get('ref') ?? '').trim();
-  const navigationState = location.state as { confirmed?: boolean; localOnly?: boolean } | null;
-  const localOnly = navigationState?.localOnly === true || /^LOCAL-APP-/i.test(rawRef);
-  const refCode =
-    !localOnly && rawRef && rawRef.toUpperCase() !== 'PENDING-REF' ? rawRef : '';
-  const studentName = (searchParams.get('name') ?? '').trim();
-  const isConfirmed = Boolean(navigationState?.confirmed || refCode);
+  const navigationState = (location.state as ConfirmationLocationState | null) ?? null;
+  const localOnly = navigationState?.localOnly === true;
+  const trackingCode = (navigationState?.trackingCode ?? '').trim().toUpperCase();
+  const studentName = (navigationState?.studentName ?? '').trim();
+  const isConfirmed = Boolean(navigationState?.confirmed && trackingCode);
+
+  async function handleCopyTrackingCode() {
+    if (!trackingCode) return;
+    try {
+      await navigator.clipboard.writeText(trackingCode);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setCopied(false);
+    }
+  }
 
   if (!isConfirmed) {
     return (
       <AccountPageShell
         kicker="Admissions Confirmation"
         title="No Active Submission"
-        description="Submit a registration application first, or check an existing application status using your persisted reference ID."
+        description="Submit a registration application first, or check an existing application status using your CNIC and 4-character tracking code."
         maxWidth="lg"
       >
         <Card padding="lg" className="space-y-6">
           <div className="flex items-start gap-3 rounded-[12px] border border-[#E2E8F0] bg-[#F5F7FA] p-4 dark:border-white/10 dark:bg-[#07152C]">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#8B6508] dark:text-[#D5A52B]" aria-hidden="true" />
+            <AlertCircle
+              className="mt-0.5 h-5 w-5 shrink-0 text-[#8B6508] dark:text-[#D5A52B]"
+              aria-hidden="true"
+            />
             <div className="space-y-1 text-sm text-[#475569] dark:text-[#B4C4DC]">
               <p className="font-semibold text-[#07152C] dark:text-white">
                 No verified registration submission was found for this page view.
               </p>
               <p>
-                Please complete the registration form to submit an application, or use Track
-                Application if you already received a reference ID.
+                Private tracking codes are shown only once immediately after registration and are
+                not saved in the URL or browser storage.
               </p>
             </div>
           </div>
@@ -66,18 +88,18 @@ export function RegistrationConfirmationPage() {
       title={localOnly ? 'Local Preview Only' : 'Application Submitted'}
       description={
         localOnly
-          ? 'This preview record is stored only in this browser. It was not sent to SK Tape Ball Academy.'
+          ? 'This preview record is stored only in this browser session. It was not sent to SK Tape Ball Academy.'
           : 'Your registration application was submitted to SK Tape Ball Academy.'
       }
       maxWidth="lg"
     >
       <Card padding="lg" className="space-y-6">
-        <div className="flex flex-col items-center text-center space-y-4 border-b border-[#E2E8F0] pb-6 dark:border-white/10">
-          <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-[#07152C] text-[#D5A52B] shadow-sm dark:bg-[#162B4D] dark:border dark:border-[#D5A52B]/40">
+        <div className="flex flex-col items-center space-y-4 border-b border-[#E2E8F0] pb-6 text-center dark:border-white/10">
+          <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-[#07152C] text-[#D5A52B] shadow-sm dark:border dark:border-[#D5A52B]/40 dark:bg-[#162B4D]">
             <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
           </div>
 
-          <div className="space-y-2 max-w-xl">
+          <div className="max-w-xl space-y-2">
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#C8202B] dark:text-[#D5A52B]">
               {localOnly ? 'Not Sent — Local Preview' : 'Registration Saved'}
             </p>
@@ -87,41 +109,58 @@ export function RegistrationConfirmationPage() {
                 : 'Thank You for Applying to SK Tape Ball Academy'}
             </h2>
             <p className="text-sm leading-relaxed text-[#475569] dark:text-[#B4C4DC]">
-              {localOnly
-                ? 'This record is stored only in this browser preview. It was not saved to the academy database and cannot be tracked by academy staff.'
-                : refCode
-                  ? 'Your admission details have been saved. Please keep the persisted reference ID below to track your application status.'
-                  : 'Your application was submitted, but a reference ID was not returned. Application tracking is unavailable until a reference ID is available.'}
+              Use the CNIC entered on your form together with the private tracking code below to
+              check your application review status.
             </p>
           </div>
         </div>
 
-        {refCode ? (
-          <div className="rounded-[12px] border border-[#D5A52B]/60 bg-[#F5F7FA] p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between dark:bg-[#07152C]">
+        <div className="space-y-3 rounded-[14px] border border-[#D5A52B]/60 bg-[#F5F7FA] p-5 dark:bg-[#07152C]">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <p className="text-xs font-bold uppercase tracking-wider text-[#64748B] dark:text-[#7F95B8]">
-                Application Reference ID
+                Private Tracking Code
               </p>
-              <p className="font-mono text-lg font-bold tracking-wide break-all text-[#07152C] dark:text-white">
-                {refCode}
+              <p className="font-mono text-3xl font-extrabold tracking-[0.28em] text-[#07152C] dark:text-white">
+                {trackingCode}
               </p>
             </div>
-            <span className="inline-flex items-center gap-1.5 self-start sm:self-center rounded-[10px] border border-[#07152C]/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#07152C] dark:border-white/15 dark:bg-[#0F213B] dark:text-[#D5A52B]">
-              <ClipboardCheck className="h-3.5 w-3.5 text-[#8B6508] dark:text-[#D5A52B]" aria-hidden="true" />
-              <span>Pending Review</span>
-            </span>
-          </div>
-        ) : (
-          <div className="rounded-[12px] border border-[#E2E8F0] bg-[#F5F7FA] p-4 flex items-start gap-3 text-xs leading-relaxed text-[#475569] dark:border-white/10 dark:bg-[#07152C] dark:text-[#B4C4DC]">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#8B6508] dark:text-[#D5A52B]" aria-hidden="true" />
-            <p>Application Reference ID: To be confirmed.</p>
-          </div>
-        )}
 
-        <div className="space-y-3">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              onClick={() => void handleCopyTrackingCode()}
+              className="self-start sm:self-center gap-2"
+            >
+              {copied ? (
+                <>
+                  <Check className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4 text-[#D5A52B]" aria-hidden="true" />
+                  <span>Copy</span>
+                </>
+              )}
+            </Button>
+          </div>
+
+          <div className="flex items-start gap-2.5 border-t border-[#E2E8F0] pt-3 text-xs font-semibold text-[#07152C] dark:border-white/10 dark:text-[#E2E8F0]">
+            <ShieldCheck
+              className="mt-0.5 h-4 w-4 shrink-0 text-[#8B6508] dark:text-[#D5A52B]"
+              aria-hidden="true"
+            />
+            <p>Save this tracking code and do not share it with anyone.</p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
           <h3 className="text-base font-bold text-[#07152C] dark:text-white">Application Review</h3>
           <p className="text-sm text-[#475569] dark:text-[#B4C4DC]">
-            Review steps and timing: To be confirmed.
+            Your application status is currently Pending. Return to Track Application anytime with
+            your CNIC and this 4-character tracking code to view status updates.
           </p>
         </div>
 
@@ -130,17 +169,10 @@ export function RegistrationConfirmationPage() {
             <Home className="h-4 w-4" aria-hidden="true" />
             <span>Return Home</span>
           </Button>
-          {refCode ? (
-            <Button
-              to={`/application-status?ref=${encodeURIComponent(refCode)}`}
-              variant="primary"
-              size="lg"
-              className="gap-2"
-            >
-              <span>Track Application</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          ) : null}
+          <Button to="/application-status" variant="primary" size="lg" className="gap-2">
+            <span>Track Application</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Button>
           <Link
             to="/register"
             className="ml-auto text-sm font-semibold text-[#07152C] underline-offset-4 hover:text-[#C8202B] hover:underline dark:text-[#D5A52B] dark:hover:text-white"

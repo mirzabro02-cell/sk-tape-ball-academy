@@ -11,8 +11,8 @@ export interface AcademyServiceContract {
   isBackendConnected: () => boolean;
   validateRegistrationDraft: (draft: RegistrationDraft) => { valid: boolean; message: string };
   lookupApplicationStatus: (
-    referenceCode: string,
-    contactDigits: string,
+    cnic: string,
+    trackingCode: string,
   ) => Promise<RepositoryActionResult<AdminApplication | null>>;
 }
 
@@ -32,7 +32,7 @@ export const academyService: AcademyServiceContract = {
       message: 'Validation passed.',
     };
   },
-  lookupApplicationStatus(referenceCode, contactDigits) {
-    return lookupSupabaseApplicationStatus(referenceCode, contactDigits);
+  lookupApplicationStatus(cnic, trackingCode) {
+    return lookupSupabaseApplicationStatus(cnic, trackingCode);
   },
 };

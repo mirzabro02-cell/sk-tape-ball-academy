@@ -74,16 +74,34 @@ export function PageHero({
     >
       {hasCustomBg && bgSrc ? (
         <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-          <img
-            src={bgSrc}
-            alt=""
-            loading="eager"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setBgError(true)}
-            style={buildMediaTransformStyle(configuredBg?.transform)}
-            className="h-full w-full"
-          />
+          {(() => {
+            const isDefaultReviewsCrop =
+              resolvedKey === 'reviews' &&
+              configuredBg?.transform?.fit === 'cover' &&
+              configuredBg?.transform?.posX === 60 &&
+              configuredBg?.transform?.posY === 42 &&
+              (configuredBg?.transform?.scale ?? 1) === 1;
+            const imgStyle = isDefaultReviewsCrop
+              ? { objectFit: 'cover' as const }
+              : buildMediaTransformStyle(configuredBg?.transform);
+
+            return (
+              <img
+                src={bgSrc}
+                alt=""
+                loading="eager"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onError={() => setBgError(true)}
+                style={imgStyle}
+                className={
+                  isDefaultReviewsCrop
+                    ? 'h-full w-full object-[50%_30%] md:object-[58%_38%] lg:object-[64%_42%]'
+                    : 'h-full w-full'
+                }
+              />
+            );
+          })()}
           <div className="absolute inset-0 bg-gradient-to-r from-[#050D1B]/95 via-[#07152C]/82 to-[#07152C]/45 sm:via-[#07152C]/72 sm:to-[#07152C]/30" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#050D1B]/80 via-transparent to-[#07152C]/35" />
         </div>

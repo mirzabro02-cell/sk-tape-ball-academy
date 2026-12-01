@@ -15,6 +15,7 @@ export interface AdminSidebarItem {
     | 'Award'
     | 'Image'
     | 'MessageSquareQuote'
+    | 'Star'
     | 'Newspaper'
     | 'Globe'
     | 'BarChart3'
@@ -63,6 +64,7 @@ export const ADMIN_SIDEBAR_GROUPS: AdminSidebarGroup[] = [
     items: [
       { label: 'Achievements', path: '/sk-portal/achievements', iconName: 'Award' },
       { label: 'Gallery', path: '/sk-portal/gallery', iconName: 'Image' },
+      { label: 'Reviews', path: '/sk-portal/reviews', iconName: 'Star' },
       { label: 'Testimonials', path: '/sk-portal/testimonials', iconName: 'MessageSquareQuote' },
       { label: 'Blog & Updates', path: '/sk-portal/blog', iconName: 'Newspaper' },
       { label: 'Website Content', path: '/sk-portal/website-content', iconName: 'Globe' },
@@ -99,6 +101,7 @@ export const ADMIN_ROUTE_META: Record<string, AdminRouteMeta> = {
   '/sk-portal/matches': { title: 'Matches & Events Management', group: 'Operations' },
   '/sk-portal/achievements': { title: 'Achievements Management', group: 'Content Management' },
   '/sk-portal/gallery': { title: 'Gallery Management', group: 'Content Management' },
+  '/sk-portal/reviews': { title: 'Reviews Moderation', group: 'Content Management' },
   '/sk-portal/testimonials': { title: 'Testimonials Management', group: 'Content Management' },
   '/sk-portal/blog': { title: 'Blog & Updates Management', group: 'Content Management' },
   '/sk-portal/website-content': { title: 'Website Content Management', group: 'Content Management' },

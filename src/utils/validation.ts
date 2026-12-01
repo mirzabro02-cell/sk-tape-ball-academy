@@ -58,6 +58,34 @@ export function isValidEmailAddress(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned);
 }
 
+export function normalizeCnic(cnic: string): string {
+  return cnic.replace(/\D/g, '');
+}
+
+export function isValidCnic(cnic: string): boolean {
+  const trimmed = cnic.trim();
+  if (!trimmed || !/^[\d\s-]+$/.test(trimmed)) {
+    return false;
+  }
+  return /^\d{13}$/.test(normalizeCnic(trimmed));
+}
+
+export function formatCnicMasked(cnic: string): string {
+  const digits = normalizeCnic(cnic);
+  if (digits.length !== 13) {
+    return '';
+  }
+  return `${digits.slice(0, 5)}-*******-${digits.slice(12)}`;
+}
+
+export function normalizeTrackingCode(code: string): string {
+  return code.trim().toUpperCase();
+}
+
+export function isValidTrackingCode(code: string): boolean {
+  return /^[A-Z][0-9][A-Z][0-9]$/.test(normalizeTrackingCode(code));
+}
+
 export function isFutureOrTodayDate(dateString: string): boolean {
   if (!dateString) {
     return false;

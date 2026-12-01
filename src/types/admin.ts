@@ -110,6 +110,7 @@ export interface AdminScheduleItem {
 export interface AdminApplication {
   id: string;
   referencePlaceholder: string;
+  cnicMasked?: string;
   applicantName: string;
   age: number;
   isMinor: boolean;
@@ -222,6 +223,27 @@ export interface AdminTestimonial {
   content: string;
   approvalStatus: ApprovalStatus;
   published: boolean;
+}
+
+export type ReviewModerationStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PublicApprovedReview {
+  id: string;
+  reviewerName: string;
+  rating: number;
+  reviewText: string;
+  createdAt: string;
+}
+
+export interface AdminModeratedReview {
+  id: string;
+  reviewerName: string;
+  rating: number;
+  reviewText: string;
+  status: ReviewModerationStatus;
+  createdAt: string;
+  moderatedAt: string | null;
+  moderatedBy: string | null;
 }
 
 export interface AdminBlogPost {

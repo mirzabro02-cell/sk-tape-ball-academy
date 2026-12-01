@@ -22,7 +22,14 @@ export interface HeaderProps {
 
 type MoreMenuSource = 'closed' | 'hover' | 'click';
 
-const DESKTOP_TOP_PATHS = new Set(['/', '/about', '/programs', '/coaches', '/matches']);
+const DESKTOP_TOP_PATHS = new Set([
+  '/',
+  '/about',
+  '/programs',
+  '/coaches',
+  '/matches',
+  '/reviews',
+]);
 
 export function Header({ onOpenMobileMenu, isMobileMenuOpen }: HeaderProps) {
   const location = useLocation();
@@ -196,7 +203,7 @@ export function Header({ onOpenMobileMenu, isMobileMenuOpen }: HeaderProps) {
 
         <nav
           aria-label="Primary Navigation"
-          className="hidden lg:flex items-center gap-6 xl:gap-7 text-sm font-medium"
+          className="hidden lg:flex items-center gap-5 xl:gap-7 text-sm font-medium"
         >
           {desktopPrimaryLinks.map((item) => (
             <NavLink

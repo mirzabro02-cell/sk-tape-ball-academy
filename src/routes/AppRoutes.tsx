@@ -82,6 +82,9 @@ const RegistrationConfirmationPage = lazy(() =>
 const ResetPasswordPage = lazy(() =>
   import('@/src/pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })),
 );
+const ReviewsPage = lazy(() =>
+  import('@/src/pages/ReviewsPage').then((m) => ({ default: m.ReviewsPage })),
+);
 const SchedulePage = lazy(() =>
   import('@/src/pages/SchedulePage').then((m) => ({ default: m.SchedulePage })),
 );
@@ -153,6 +156,11 @@ const AdminReportsPage = lazy(() =>
     default: m.AdminReportsPage,
   })),
 );
+const AdminReviewsPage = lazy(() =>
+  import('@/src/pages/admin/AdminReviewsPage').then((m) => ({
+    default: m.AdminReviewsPage,
+  })),
+);
 const AdminSchedulesPage = lazy(() =>
   import('@/src/pages/admin/AdminSchedulesPage').then((m) => ({
     default: m.AdminSchedulesPage,
@@ -196,6 +204,7 @@ export function AppRoutes() {
           <Route path="/matches/:slug" element={<MatchDetailPage />} />
           <Route path="/achievements" element={<AchievementsPage />} />
           <Route path="/players/:slug" element={<PlayerProfilePage />} />
+          <Route path="/reviews" element={<ReviewsPage />} />
           <Route path="/gallery" element={<GalleryPage />} />
           <Route path="/updates" element={<UpdatesPage />} />
           <Route path="/blog" element={<Navigate to="/updates" replace />} />
@@ -254,6 +263,7 @@ export function AppRoutes() {
           <Route path="matches" element={<AdminMatchesPage />} />
           <Route path="achievements" element={<AdminAchievementsPage />} />
           <Route path="gallery" element={<AdminGalleryPage />} />
+          <Route path="reviews" element={<AdminReviewsPage />} />
           <Route path="testimonials" element={<AdminTestimonialsPage />} />
           <Route path="blog" element={<AdminBlogPage />} />
           <Route path="website-content" element={<AdminWebsiteContentPage />} />

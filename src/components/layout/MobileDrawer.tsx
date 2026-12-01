@@ -15,6 +15,7 @@ import {
   Info,
   Mail,
   Newspaper,
+  Star,
   Trophy,
   Users,
   X,
@@ -40,6 +41,7 @@ const ROUTE_ICONS: Record<string, typeof Home> = {
   '/programs': Dumbbell,
   '/coaches': Users,
   '/matches': Trophy,
+  '/reviews': Star,
   '/gallery': Images,
   '/contact': Mail,
   '/admissions': BookOpen,
@@ -131,6 +133,7 @@ export function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                 <nav className="mt-2.5 flex flex-col gap-1.5" aria-label="Mobile Primary Links">
                   {PRIMARY_NAV_ITEMS.map((item) => {
                     const Icon = ROUTE_ICONS[item.path] ?? Home;
+
                     return (
                       <NavLink
                         key={item.path}

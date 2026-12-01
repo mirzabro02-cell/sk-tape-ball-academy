@@ -13,8 +13,10 @@ import {
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import {
   calculateAgeFromDob,
+  isValidCnic,
   isValidEmailAddress,
   isValidPhoneNumber,
+  normalizeCnic,
   sanitizeConfirmedText,
   sanitizeEditableCmsText,
 } from '@/src/utils/validation';
@@ -38,6 +40,7 @@ interface RegistrationFormState {
   guardianPhone: string;
   whatsappNumber: string;
   guardianEmail: string;
+  cnic: string;
   selectedProgram: string;
   previousExperience: string;
   preferredBatch: string;
@@ -61,6 +64,7 @@ const INITIAL_STATE: RegistrationFormState = {
   guardianPhone: '',
   whatsappNumber: '',
   guardianEmail: '',
+  cnic: '',
   selectedProgram: '',
   previousExperience: '',
   preferredBatch: '',
@@ -179,6 +183,12 @@ export function RegisterPage() {
       nextErrors.guardianEmail = 'Please enter a valid guardian email address.';
     }
 
+    if (!form.cnic.trim()) {
+      nextErrors.cnic = 'CNIC (13 digits) is required.';
+    } else if (!isValidCnic(form.cnic)) {
+      nextErrors.cnic = 'Enter a valid 13-digit CNIC (e.g., 35202-1234567-1 or 3520212345671).';
+    }
+
     if (!form.selectedProgram) {
       nextErrors.selectedProgram = 'Please select a training program.';
     }
@@ -243,6 +253,7 @@ export function RegisterPage() {
         guardianPhone: form.guardianPhone.trim(),
         whatsappNumber: form.whatsappNumber.trim(),
         guardianEmail: form.guardianEmail.trim(),
+        cnic: normalizeCnic(form.cnic),
         requestedProgram: programLabel,
         previousExperience: form.previousExperience,
         preferredBatch: form.preferredBatch,
@@ -260,13 +271,13 @@ export function RegisterPage() {
         return;
       }
 
-      const issuedRef = res.data.application.referencePlaceholder.trim();
-      const params = new URLSearchParams({ name: studentName });
-      if (issuedRef) {
-        params.set('ref', issuedRef);
-      }
-      navigate(`/registration-confirmation?${params.toString()}`, {
-        state: { confirmed: true, localOnly: res.localOnly === true },
+      navigate('/registration-confirmation', {
+        state: {
+          confirmed: true,
+          trackingCode: res.data.trackingCode,
+          studentName,
+          localOnly: res.localOnly === true,
+        },
       });
     } finally {
       setIsSubmitting(false);
@@ -444,16 +455,28 @@ export function RegisterPage() {
               required
             />
 
-            <div className="sm:col-span-2">
-              <Input
-                label="Guardian Email (Optional)"
-                type="email"
-                placeholder="guardian@example.com"
-                value={form.guardianEmail}
-                onChange={(e) => updateField('guardianEmail', e.target.value)}
-                error={errors.guardianEmail}
-              />
-            </div>
+            <Input
+              label="Guardian Email (Optional)"
+              type="email"
+              placeholder="guardian@example.com"
+              value={form.guardianEmail}
+              onChange={(e) => updateField('guardianEmail', e.target.value)}
+              error={errors.guardianEmail}
+            />
+
+            <Input
+              label="CNIC (Parent/Guardian CNIC for applicants under 18)"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={15}
+              placeholder="35202-1234567-1"
+              helperText="Enter 13 digits (hyphens optional). Only a masked value is stored for review."
+              value={form.cnic}
+              onChange={(e) => updateField('cnic', e.target.value)}
+              error={errors.cnic}
+              required
+            />
           </div>
         </Card>
 

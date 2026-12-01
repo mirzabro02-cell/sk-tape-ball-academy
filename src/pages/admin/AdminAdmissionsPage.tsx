@@ -98,6 +98,7 @@ export function AdminAdmissionsPage() {
         !q ||
         app.applicantName.toLowerCase().includes(q) ||
         app.referencePlaceholder.toLowerCase().includes(q) ||
+        (app.cnicMasked ?? '').toLowerCase().includes(q) ||
         app.id.toLowerCase().includes(q) ||
         app.contactPlaceholder.toLowerCase().includes(q) ||
         app.requestedProgram.toLowerCase().includes(q);
@@ -265,6 +266,7 @@ export function AdminAdmissionsPage() {
                         </p>
                         <p className="text-[11px] text-[#64748B] dark:text-[#A3B4CC]">
                           Age {app.age} {app.isMinor ? '(Minor · Guardian Listed)' : '(Adult)'}
+                          {app.cnicMasked ? ` · CNIC ${app.cnicMasked}` : ''}
                         </p>
                       </td>
                       <td className="px-4 py-3 text-[#07152C] dark:text-[#E2E8F0]">
@@ -344,6 +346,12 @@ export function AdminAdmissionsPage() {
                 <p className="text-[#64748B] dark:text-[#A3B4CC]">Requested Program</p>
                 <p className="font-bold text-[#07152C] dark:text-white">
                   {reviewingApp.requestedProgram}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#64748B] dark:text-[#A3B4CC]">CNIC (Masked)</p>
+                <p className="font-mono font-bold text-[#07152C] dark:text-white">
+                  {reviewingApp.cnicMasked || 'Not recorded'}
                 </p>
               </div>
             </div>

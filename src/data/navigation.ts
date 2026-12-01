@@ -6,6 +6,7 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
   { label: 'Programs', path: '/programs', group: 'primary' },
   { label: 'Coaches', path: '/coaches', group: 'primary' },
   { label: 'Matches', path: '/matches', group: 'primary' },
+  { label: 'Reviews', path: '/reviews', group: 'primary' },
   { label: 'Gallery', path: '/gallery', group: 'primary' },
   { label: 'Contact', path: '/contact', group: 'primary' },
 ];
