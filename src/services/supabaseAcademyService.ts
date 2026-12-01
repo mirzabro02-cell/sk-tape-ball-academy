@@ -110,6 +110,12 @@ function isSchemaColumnOrTableError(message: string): boolean {
   );
 }
 
+function normalizeNullableUuid(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 function mapStudentRow(row: Record<string, unknown>, index: number): AdminStudent {
   const rawStatus = String(row.status ?? 'Active');
   const validStatuses: StudentStatus[] = ['Active', 'Inactive', 'On Hold'];
@@ -125,8 +131,11 @@ function mapStudentRow(row: Record<string, unknown>, index: number): AdminStuden
     contactPlaceholder: String(row.contact ?? row.contact_phone ?? ''),
     guardianName: String(row.guardian_name ?? 'On File'),
     program: String(row.program ?? 'General Training'),
-    batchId: String(row.batch_id ?? ''),
-    batchName: String(row.batch_name ?? 'Unassigned'),
+    batchId: normalizeNullableUuid(typeof row.batch_id === 'string' ? row.batch_id : null) ?? '',
+    batchName:
+      typeof row.batch_name === 'string' && row.batch_name.trim().length > 0
+        ? row.batch_name
+        : 'Unassigned',
     status,
     joinedLabel: formatReadableDate(row.created_at),
     attendanceRate:
@@ -430,6 +439,12 @@ export async function upsertSupabaseStudent(
     return { ok: false, error: 'Supabase is not configured.' };
   }
 
+  const normalizedBatchId = normalizeNullableUuid(student.batchId);
+  const normalizedExistingId = normalizeNullableUuid(existingId);
+  const normalizedBatchName = normalizedBatchId
+    ? student.batchName.trim() || 'Unassigned'
+    : 'Unassigned';
+
   const payload = {
     full_name: student.fullName,
     student_code: student.studentCode,
@@ -437,15 +452,20 @@ export async function upsertSupabaseStudent(
     contact: student.contactPlaceholder,
     guardian_name: student.guardianName,
     program: student.program,
-    batch_id: student.batchId,
-    batch_name: student.batchName,
+    batch_id: normalizedBatchId,
+    batch_name: normalizedBatchName,
     status: student.status,
     attendance_rate: student.attendanceRate,
     notes: student.notes,
   };
 
-  const query = existingId
-    ? rawSupabase.from('students').update(payload).eq('id', existingId).select('*').single()
+  const query = normalizedExistingId
+    ? rawSupabase
+        .from('students')
+        .update(payload)
+        .eq('id', normalizedExistingId)
+        .select('*')
+        .single()
     : rawSupabase.from('students').insert(payload).select('*').single();
 
   const { data, error } = await query;
@@ -460,7 +480,11 @@ export async function deleteSupabaseStudent(id: string): Promise<RepositoryActio
   if (!isSupabaseConfigured || !rawSupabase) {
     return { ok: false, error: 'Supabase is not configured.' };
   }
-  const { error } = await rawSupabase.from('students').delete().eq('id', id);
+  const cleanId = normalizeNullableUuid(id);
+  if (!cleanId) {
+    return { ok: false, error: 'Missing student ID.' };
+  }
+  const { error } = await rawSupabase.from('students').delete().eq('id', cleanId);
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }
@@ -477,6 +501,11 @@ export async function updateSupabaseAdmission(
     return { ok: false, error: 'Supabase is not configured.' };
   }
 
+  const cleanId = normalizeNullableUuid(id);
+  if (!cleanId) {
+    return { ok: false, error: 'Missing admission ID.' };
+  }
+
   const updatePayload: Record<string, unknown> = {};
   if (patch.status !== undefined) {
     updatePayload.status = mapUiAdmissionStatusToDb(patch.status);
@@ -491,7 +520,7 @@ export async function updateSupabaseAdmission(
   const { data, error } = await rawSupabase
     .from('admissions')
     .update(updatePayload)
-    .eq('id', id)
+    .eq('id', cleanId)
     .select('*')
     .single();
 

@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { ArrowRight, ChevronDown, Menu } from 'lucide-react';
 import { PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS } from '@/src/data/navigation';
@@ -13,13 +20,22 @@ export interface HeaderProps {
   isMobileMenuOpen: boolean;
 }
 
+type MoreMenuSource = 'closed' | 'hover' | 'click';
+
 const DESKTOP_TOP_PATHS = new Set(['/', '/about', '/programs', '/coaches', '/matches']);
 
 export function Header({ onOpenMobileMenu, isMobileMenuOpen }: HeaderProps) {
   const location = useLocation();
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [moreMenuSource, setMoreMenuSource] = useState<MoreMenuSource>('closed');
+  const moreMenuOpen = moreMenuSource !== 'closed';
+  const moreMenuSourceRef = useRef<MoreMenuSource>(moreMenuSource);
+  moreMenuSourceRef.current = moreMenuSource;
+
   const dropdownRef = useRef<HTMLDivElement>(null);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const lastTouchAtRef = useRef<number>(0);
 
   const desktopPrimaryLinks = PRIMARY_NAV_ITEMS.filter((item) =>
     DESKTOP_TOP_PATHS.has(item.path),
@@ -31,33 +47,142 @@ export function Header({ onOpenMobileMenu, isMobileMenuOpen }: HeaderProps) {
 
   const isMoreActive = desktopMoreLinks.some((item) => location.pathname === item.path);
 
+  function clearCloseTimer() {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }
+
+  function closeMoreMenu(returnFocusToTrigger = false) {
+    clearCloseTimer();
+    setMoreMenuSource('closed');
+    if (returnFocusToTrigger) {
+      moreTriggerRef.current?.focus();
+    }
+  }
+
   useEffect(() => {
-    setMoreMenuOpen(false);
+    clearCloseTimer();
+    setMoreMenuSource('closed');
   }, [location.pathname]);
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, []);
 
   useEffect(() => {
     if (!moreMenuOpen) return;
 
-    function handleClickOutside(event: MouseEvent) {
+    function handlePointerDownOutside(event: PointerEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setMoreMenuOpen(false);
+        clearCloseTimer();
+        setMoreMenuSource('closed');
       }
     }
 
     function handleEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        setMoreMenuOpen(false);
-        moreTriggerRef.current?.focus();
+        const focusInsideDropdown = dropdownRef.current?.contains(document.activeElement) ?? false;
+        clearCloseTimer();
+        setMoreMenuSource('closed');
+        if (focusInsideDropdown) {
+          moreTriggerRef.current?.focus();
+        }
       }
     }
 
-    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('pointerdown', handlePointerDownOutside);
     document.addEventListener('keydown', handleEscape);
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('pointerdown', handlePointerDownOutside);
       document.removeEventListener('keydown', handleEscape);
     };
   }, [moreMenuOpen]);
+
+  function isRecentTouch(pointerType?: string) {
+    return pointerType === 'touch' || Date.now() - lastTouchAtRef.current < 700;
+  }
+
+  function handleContainerPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'touch') {
+      lastTouchAtRef.current = Date.now();
+    }
+  }
+
+  function handleContainerTouchStart() {
+    lastTouchAtRef.current = Date.now();
+  }
+
+  function handleContainerPointerEnter(event: ReactPointerEvent<HTMLDivElement>) {
+    if (isRecentTouch(event.pointerType)) return;
+    clearCloseTimer();
+    setMoreMenuSource((prev) => (prev === 'closed' ? 'hover' : prev));
+  }
+
+  function handleContainerPointerLeave(event: ReactPointerEvent<HTMLDivElement>) {
+    if (isRecentTouch(event.pointerType)) return;
+    clearCloseTimer();
+    if (moreMenuSourceRef.current === 'hover') {
+      closeTimerRef.current = window.setTimeout(() => {
+        setMoreMenuSource((prev) => (prev === 'hover' ? 'closed' : prev));
+        closeTimerRef.current = null;
+      }, 120);
+    }
+  }
+
+  function handleContainerBlur(event: FocusEvent<HTMLDivElement>) {
+    const nextFocused = event.relatedTarget as Node | null;
+    if (nextFocused && !dropdownRef.current?.contains(nextFocused)) {
+      closeMoreMenu();
+    }
+  }
+
+  function handleMoreButtonClick() {
+    clearCloseTimer();
+    setMoreMenuSource((prev) => (prev === 'click' ? 'closed' : 'click'));
+  }
+
+  function getMenuItems(): HTMLAnchorElement[] {
+    if (!menuRef.current) return [];
+    return Array.from(menuRef.current.querySelectorAll<HTMLAnchorElement>('[role="menuitem"]'));
+  }
+
+  function handleTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      clearCloseTimer();
+      setMoreMenuSource('click');
+      window.requestAnimationFrame(() => {
+        const items = getMenuItems();
+        if (items.length === 0) return;
+        const target = event.key === 'ArrowUp' ? items[items.length - 1] : items[0];
+        target?.focus();
+      });
+    }
+  }
+
+  function handleMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const items = getMenuItems();
+    if (items.length === 0) return;
+    const currentIndex = items.findIndex((el) => el === document.activeElement);
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % items.length : 0;
+      items[nextIndex]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const prevIndex = currentIndex > 0 ? currentIndex - 1 : items.length - 1;
+      items[prevIndex]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  }
 
   return (
     <header className="sticky top-0 z-40 h-[76px] border-b border-[#E2E8F0] bg-white/95 backdrop-blur-xl shadow-[var(--shadow-header)] transition-colors duration-200 dark:border-white/10 dark:bg-[#07152C]/92">
@@ -91,13 +216,23 @@ export function Header({ onOpenMobileMenu, isMobileMenuOpen }: HeaderProps) {
             </NavLink>
           ))}
 
-          <div ref={dropdownRef} className="relative">
+          <div
+            ref={dropdownRef}
+            className="relative"
+            onPointerDown={handleContainerPointerDown}
+            onTouchStart={handleContainerTouchStart}
+            onPointerEnter={handleContainerPointerEnter}
+            onPointerLeave={handleContainerPointerLeave}
+            onBlur={handleContainerBlur}
+          >
             <button
               ref={moreTriggerRef}
               type="button"
-              onClick={() => setMoreMenuOpen((prev) => !prev)}
+              onClick={handleMoreButtonClick}
+              onKeyDown={handleTriggerKeyDown}
               aria-expanded={moreMenuOpen}
               aria-haspopup="menu"
+              aria-controls="header-more-menu"
               className={cn(
                 'relative inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-2 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A83C] focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#07152C] rounded-[6px]',
                 isMoreActive || moreMenuOpen
@@ -116,30 +251,35 @@ export function Header({ onOpenMobileMenu, isMobileMenuOpen }: HeaderProps) {
             </button>
 
             {moreMenuOpen && (
-              <div
-                role="menu"
-                aria-label="More Academy Pages"
-                className="absolute right-0 top-[calc(100%+12px)] z-50 w-[332px] rounded-[16px] border border-[#CBD5E1] bg-white p-2 shadow-xl dark:border-white/14 dark:bg-[#0B1C38] dark:shadow-[0_22px_48px_-12px_rgba(2,8,19,0.88)]"
-              >
-                <div className="grid grid-cols-2 gap-1">
-                  {desktopMoreLinks.map((subItem) => (
-                    <NavLink
-                      key={subItem.path}
-                      to={subItem.path}
-                      role="menuitem"
-                      onClick={() => setMoreMenuOpen(false)}
-                      className={({ isActive }) =>
-                        cn(
-                          'flex items-center rounded-[10px] px-3 py-2.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A83C]',
-                          isActive
-                            ? 'bg-[#D5A83C] text-[#050D1B] font-bold'
-                            : 'text-[#07152C] hover:bg-[#F4F6FA] dark:text-[#D7E2F1] dark:hover:bg-white/8 dark:hover:text-white',
-                        )
-                      }
-                    >
-                      <span className="truncate">{subItem.label}</span>
-                    </NavLink>
-                  ))}
+              <div className="absolute right-0 top-full z-50 pt-3">
+                <div
+                  ref={menuRef}
+                  id="header-more-menu"
+                  role="menu"
+                  aria-label="More Academy Pages"
+                  onKeyDown={handleMenuKeyDown}
+                  className="w-[332px] rounded-[16px] border border-[#CBD5E1] bg-white p-2 shadow-xl dark:border-white/14 dark:bg-[#0B1C38] dark:shadow-[0_22px_48px_-12px_rgba(2,8,19,0.88)]"
+                >
+                  <div className="grid grid-cols-2 gap-1">
+                    {desktopMoreLinks.map((subItem) => (
+                      <NavLink
+                        key={subItem.path}
+                        to={subItem.path}
+                        role="menuitem"
+                        onClick={() => closeMoreMenu()}
+                        className={({ isActive }) =>
+                          cn(
+                            'flex items-center rounded-[10px] px-3 py-2.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A83C]',
+                            isActive
+                              ? 'bg-[#D5A83C] text-[#050D1B] font-bold'
+                              : 'text-[#07152C] hover:bg-[#F4F6FA] dark:text-[#D7E2F1] dark:hover:bg-white/8 dark:hover:text-white',
+                          )
+                        }
+                      >
+                        <span className="truncate">{subItem.label}</span>
+                      </NavLink>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
