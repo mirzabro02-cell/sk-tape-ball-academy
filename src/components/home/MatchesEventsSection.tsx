@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ArrowRight, CalendarDays, MapPin, Trophy } from 'lucide-react';
+import { ArrowRight, CalendarDays, MapPin } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { isVerifiedPublishedMatch, sanitizeVerifiedMatchField } from '@/src/utils/matches';
+import { MatchImageFrame } from '@/src/components/matches/MatchImageFrame';
 import { RevealSection, StaggerGrid, StaggerItem } from '@/src/components/motion/MotionPrimitives';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -102,9 +103,13 @@ export function MatchesEventsSection() {
                       className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex items-start gap-3.5 min-w-0">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[#07152C] border border-[#D5A83C]/35 text-[#D5A83C] dark:bg-[#050D1B]">
-                          <Trophy className="h-5 w-5" aria-hidden="true" />
-                        </div>
+                        <MatchImageFrame
+                          src={eventItem.imagePath}
+                          alt={eventItem.title}
+                          transform={eventItem.imageTransform}
+                          compact
+                          className="h-16 w-24 sm:h-20 sm:w-32 shrink-0 rounded-[12px]"
+                        />
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#C8202B] dark:text-[#D5A83C]">
                             <span>{eventItem.matchType}</span>

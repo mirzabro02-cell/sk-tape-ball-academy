@@ -1,8 +1,10 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Eye, Search, UserPlus } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
-import type { AdminApplication, AdmissionDecisionStatus } from '@/src/types/admin';
+import { isValidUuid } from '@/src/services/supabaseAcademyService';
+import type { AdminApplication, AdminBatch, AdmissionDecisionStatus } from '@/src/types/admin';
 import {
   AdminEmptyState,
   AdminModal,
@@ -15,14 +17,23 @@ import { Card } from '@/src/components/ui/Card';
 import { Select } from '@/src/components/ui/Select';
 import { Textarea } from '@/src/components/ui/Textarea';
 
-const STATUS_FILTERS: ('All' | AdmissionDecisionStatus)[] = [
-  'All',
-  'Pending',
-  'Under Review',
-  'Approved',
-  'Rejected',
-  'More Information Required',
+type AdmissionFilterStatus = 'All' | 'pending-review' | AdmissionDecisionStatus;
+
+const STATUS_FILTERS: { value: AdmissionFilterStatus; label: string }[] = [
+  { value: 'All', label: 'All' },
+  { value: 'pending-review', label: 'Pending / Under Review' },
+  { value: 'Pending', label: 'Pending' },
+  { value: 'Under Review', label: 'Under Review' },
+  { value: 'Approved', label: 'Approved' },
+  { value: 'Rejected', label: 'Rejected' },
+  { value: 'More Information Required', label: 'More Information Required' },
 ];
+
+function parseAdmissionStatusParam(raw: string | null): AdmissionFilterStatus {
+  if (!raw) return 'All';
+  const match = STATUS_FILTERS.find((item) => item.value === raw);
+  return match ? match.value : 'All';
+}
 
 const ADMISSION_BADGE: Record<
   AdmissionDecisionStatus,
@@ -38,10 +49,42 @@ const ADMISSION_BADGE: Record<
 export function AdminAdmissionsPage() {
   useDocumentTitle('Admission Management');
   const { showToast } = useAdminToast();
-  const { state, reviewAdmission, convertAdmissionToStudent } = useAcademyState();
+  const { state, isBackendConnected, reviewAdmission, convertAdmissionToStudent } =
+    useAcademyState();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | AdmissionDecisionStatus>('All');
+  const [statusFilter, setStatusFilter] = useState<AdmissionFilterStatus>(() =>
+    parseAdmissionStatusParam(searchParams.get('status')),
+  );
+
+  useEffect(() => {
+    setStatusFilter(parseAdmissionStatusParam(searchParams.get('status')));
+  }, [searchParams]);
+
+  function handleStatusFilterChange(next: AdmissionFilterStatus) {
+    setStatusFilter(next);
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'All') {
+      nextParams.delete('status');
+    } else {
+      nextParams.set('status', next);
+    }
+    setSearchParams(nextParams, { replace: true });
+  }
+
+  const databaseBackedBatches = useMemo(
+    () =>
+      state.batches.filter(
+        (b) => isValidUuid(b.id) && (!isBackendConnected || b.isDatabaseBacked !== false),
+      ),
+    [state.batches, isBackendConnected],
+  );
+
+  function isLocalOnlyBatch(batch: AdminBatch | undefined, batchId: string): boolean {
+    if (!batchId || !isBackendConnected) return false;
+    return !isValidUuid(batchId) || batch?.isDatabaseBacked === false;
+  }
 
   const [reviewingApp, setReviewingApp] = useState<AdminApplication | null>(null);
   const [decisionStatus, setDecisionStatus] = useState<AdmissionDecisionStatus>('Under Review');
@@ -49,7 +92,8 @@ export function AdminAdmissionsPage() {
   const [isSaving, setIsSaving] = useState(false);
 
   const [convertApp, setConvertApp] = useState<AdminApplication | null>(null);
-  const [targetBatchId, setTargetBatchId] = useState(state.batches[0]?.id ?? '');
+  const [targetBatchId, setTargetBatchId] = useState(databaseBackedBatches[0]?.id ?? '');
+  const [convertError, setConvertError] = useState<string | null>(null);
 
   const filteredApps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -61,7 +105,12 @@ export function AdminAdmissionsPage() {
         app.id.toLowerCase().includes(q) ||
         app.contactPlaceholder.toLowerCase().includes(q) ||
         app.requestedProgram.toLowerCase().includes(q);
-      const matchesStatus = statusFilter === 'All' || app.status === statusFilter;
+      const matchesStatus =
+        statusFilter === 'All'
+          ? true
+          : statusFilter === 'pending-review'
+            ? app.status === 'Pending' || app.status === 'Under Review'
+            : app.status === statusFilter;
       return matchesQ && matchesStatus;
     });
   }, [state.applications, searchQuery, statusFilter]);
@@ -95,12 +144,21 @@ export function AdminAdmissionsPage() {
 
   async function handleConvertToStudent() {
     if (!convertApp) return;
+    setConvertError(null);
     const batch = state.batches.find((b) => b.id === targetBatchId) ?? null;
+
+    if (isLocalOnlyBatch(batch ?? undefined, targetBatchId)) {
+      setConvertError(
+        `Cannot enroll applicant into "${batch?.name || targetBatchId}": this batch is local-only without a saved Supabase UUID. Save or select a database-backed batch in Batch Management first, or choose "Unassigned (Assign Later)".`,
+      );
+      return;
+    }
 
     setIsSaving(true);
     try {
       const res = await convertAdmissionToStudent(convertApp, batch);
       if (!res.ok || !res.data) {
+        setConvertError(res.error ?? 'Could not enroll applicant into Student Roster.');
         showToast(
           'Enrollment Failed',
           res.error ?? 'Could not enroll applicant into Student Roster.',
@@ -145,16 +203,16 @@ export function AdminAdmissionsPage() {
           <div className="flex flex-wrap gap-2">
             {STATUS_FILTERS.map((st) => (
               <button
-                key={st}
+                key={st.value}
                 type="button"
-                onClick={() => setStatusFilter(st)}
+                onClick={() => handleStatusFilterChange(st.value)}
                 className={`rounded-[10px] border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                  statusFilter === st
+                  statusFilter === st.value
                     ? 'border-[#07152C] bg-[#07152C] text-white dark:border-[#D5A52B] dark:bg-[#D5A52B] dark:text-[#050D1B]'
                     : 'border-[#E2E8F0] bg-[#F5F7FA] text-[#07152C] hover:border-[#07152C]/40 dark:border-white/15 dark:bg-[#162B4D] dark:text-[#E2E8F0]'
                 }`}
               >
-                {st}
+                {st.label}
               </button>
             ))}
           </div>
@@ -193,7 +251,13 @@ export function AdminAdmissionsPage() {
                       className="hover:bg-[#F5F7FA]/60 dark:hover:bg-[#162B4D]/60"
                     >
                       <td className="px-4 py-3 font-mono font-semibold text-[#07152C] dark:text-[#D5A52B] whitespace-nowrap">
-                        {app.referencePlaceholder || app.id}
+                        {app.referencePlaceholder ? (
+                          app.referencePlaceholder
+                        ) : (
+                          <span className="font-sans font-normal text-[#64748B] dark:text-[#7F95B8]">
+                            —
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <p className="font-bold text-[#07152C] dark:text-white">
@@ -229,7 +293,8 @@ export function AdminAdmissionsPage() {
                               variant="primary"
                               size="sm"
                               onClick={() => {
-                                setTargetBatchId(state.batches[0]?.id ?? '');
+                                setTargetBatchId(databaseBackedBatches[0]?.id ?? '');
+                                setConvertError(null);
                                 setConvertApp(app);
                               }}
                             >
@@ -252,7 +317,7 @@ export function AdminAdmissionsPage() {
         open={Boolean(reviewingApp)}
         onClose={() => setReviewingApp(null)}
         title={`Application Review — ${reviewingApp?.applicantName ?? ''}`}
-        subtitle={reviewingApp?.referencePlaceholder}
+        subtitle={reviewingApp?.referencePlaceholder || undefined}
       >
         {reviewingApp && (
           <form onSubmit={handleSaveDecision} className="space-y-4">
@@ -337,12 +402,25 @@ export function AdminAdmissionsPage() {
             <Select
               label="Assign Initial Batch"
               value={targetBatchId}
-              onChange={(e) => setTargetBatchId(e.target.value)}
+              onChange={(e) => {
+                setTargetBatchId(e.target.value);
+                setConvertError(null);
+              }}
               options={[
                 { value: '', label: 'Unassigned (Assign Later)' },
-                ...state.batches.map((b) => ({ value: b.id, label: b.name })),
+                ...state.batches.map((b) => ({
+                  value: b.id,
+                  label: isLocalOnlyBatch(b, b.id)
+                    ? `${b.name} (Local only — save in Batches first)`
+                    : b.name,
+                })),
               ]}
             />
+            {convertError && (
+              <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+                {convertError}
+              </p>
+            )}
             <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
               <Button
                 type="button"

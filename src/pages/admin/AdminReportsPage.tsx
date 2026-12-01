@@ -179,7 +179,7 @@ export function AdminReportsPage() {
                   className="flex items-center justify-between rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] px-3.5 py-2.5 dark:border-white/10 dark:bg-[#07152C]"
                 >
                   <span className="font-semibold text-[#07152C] dark:text-white">
-                    {app.referencePlaceholder} · {app.applicantName}
+                    {app.referencePlaceholder || '—'} · {app.applicantName}
                   </span>
                   <span className="font-bold text-[#07152C] dark:text-[#D5A52B]">
                     {app.status}

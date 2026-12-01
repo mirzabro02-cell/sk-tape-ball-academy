@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
@@ -56,22 +57,28 @@ export function AdminStatCard({
   hint,
   icon: Icon,
   tone = 'default',
+  to,
 }: {
   label: string;
   value: string | number;
   hint: string;
   icon: typeof Info;
   tone?: 'default' | 'navy' | 'gold' | 'red';
+  to?: string;
 }) {
-  return (
-    <div
-      className={cn(
-        'rounded-[14px] border p-5 space-y-2.5 transition-colors duration-150',
-        tone === 'navy'
-          ? 'border-[#07152C] bg-[#07152C] text-white dark:border-[#D5A52B]/35 dark:bg-[#050D1B]'
-          : 'border-[#E2E8F0] bg-white text-[#07152C] dark:border-white/10 dark:bg-[#0F213B] dark:text-white',
-      )}
-    >
+  const cardClasses = cn(
+    'rounded-[14px] border p-5 space-y-2.5 transition-all duration-150',
+    tone === 'navy'
+      ? 'border-[#07152C] bg-[#07152C] text-white dark:border-[#D5A52B]/35 dark:bg-[#050D1B]'
+      : 'border-[#E2E8F0] bg-white text-[#07152C] dark:border-white/10 dark:bg-[#0F213B] dark:text-white',
+    to &&
+      (tone === 'navy'
+        ? 'block cursor-pointer hover:border-[#D5A52B]/75 hover:bg-[#0A1D3D] dark:hover:border-[#D5A52B]/75 dark:hover:bg-[#09152B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A52B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F5F7FA] dark:focus-visible:ring-offset-[#07152C]'
+        : 'block cursor-pointer hover:border-[#D5A52B]/70 hover:shadow-sm dark:hover:border-[#D5A52B]/55 dark:hover:bg-[#13294B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A52B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F5F7FA] dark:focus-visible:ring-offset-[#07152C]'),
+  );
+
+  const content = (
+    <>
       <div className="flex items-center justify-between gap-2">
         <p
           className={cn(
@@ -105,8 +112,18 @@ export function AdminStatCard({
       >
         {hint}
       </p>
-    </div>
+    </>
   );
+
+  if (to) {
+    return (
+      <Link to={to} className={cardClasses} aria-label={`${label}: ${value}`}>
+        {content}
+      </Link>
+    );
+  }
+
+  return <div className={cardClasses}>{content}</div>;
 }
 
 export type AdminBadgeVariant = 'success' | 'warning' | 'danger' | 'neutral' | 'navy';

@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ClipboardList, Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import type { AdminMatch, MatchRecordStatus } from '@/src/types/admin';
+import { createManagedMedia, type ManagedMediaValue } from '@/src/types/media';
 import { isVerifiedPublishedMatch, sanitizeVerifiedMatchField } from '@/src/utils/matches';
 import {
   AdminConfirmDialog,
@@ -11,12 +13,30 @@ import {
   AdminPageHeader,
   AdminStatusBadge,
 } from '@/src/components/admin/AdminPrimitives';
+import { ImageManager } from '@/src/components/admin/ImageManager';
 import { useAdminToast } from '@/src/components/admin/AdminToastContext';
+import { MatchImageFrame } from '@/src/components/matches/MatchImageFrame';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
 import { Input } from '@/src/components/ui/Input';
 import { Select } from '@/src/components/ui/Select';
 import { Textarea } from '@/src/components/ui/Textarea';
+
+type AdminMatchStatusFilter = 'All' | MatchRecordStatus;
+
+const MATCH_STATUS_FILTERS: AdminMatchStatusFilter[] = [
+  'All',
+  'Upcoming',
+  'Completed',
+  'Postponed',
+];
+
+function parseMatchStatusParam(raw: string | null): AdminMatchStatusFilter {
+  if (raw === 'Upcoming' || raw === 'Completed' || raw === 'Postponed') {
+    return raw;
+  }
+  return 'All';
+}
 
 const MATCH_BADGE: Record<MatchRecordStatus, 'navy' | 'success' | 'warning'> = {
   Upcoming: 'navy',
@@ -27,12 +47,33 @@ const MATCH_BADGE: Record<MatchRecordStatus, 'navy' | 'success' | 'warning'> = {
 export function AdminMatchesPage() {
   useDocumentTitle('Matches & Events Management');
   const { showToast } = useAdminToast();
-  const { state, setMatches } = useAcademyState();
+  const { state, saveMatch, removeMatch } = useAcademyState();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [statusFilter, setStatusFilter] = useState<AdminMatchStatusFilter>(() =>
+    parseMatchStatusParam(searchParams.get('status')),
+  );
+
+  useEffect(() => {
+    setStatusFilter(parseMatchStatusParam(searchParams.get('status')));
+  }, [searchParams]);
+
+  function handleStatusFilterChange(next: AdminMatchStatusFilter) {
+    setStatusFilter(next);
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'All') {
+      nextParams.delete('status');
+    } else {
+      nextParams.set('status', next);
+    }
+    setSearchParams(nextParams, { replace: true });
+  }
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdminMatch | null>(null);
   const [scorecardMatch, setScorecardMatch] = useState<AdminMatch | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminMatch | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [title, setTitle] = useState('');
   const [matchType, setMatchType] = useState<AdminMatch['matchType']>('Night Tape Ball Event');
@@ -42,10 +83,17 @@ export function AdminMatchesPage() {
   const [locationPlaceholder, setLocationPlaceholder] = useState(state.siteSettings.locationText);
   const [status, setStatus] = useState<MatchRecordStatus>('Upcoming');
   const [published, setPublished] = useState(true);
+  const [imageMedia, setImageMedia] = useState<ManagedMediaValue>(createManagedMedia(null));
 
   const [academyScore, setAcademyScore] = useState('');
   const [opponentScore, setOpponentScore] = useState('');
   const [resultSummary, setResultSummary] = useState('');
+
+  const filteredMatches = useMemo(
+    () =>
+      state.matches.filter((m) => statusFilter === 'All' || m.status === statusFilter),
+    [state.matches, statusFilter],
+  );
 
   function openCreate() {
     setEditing(null);
@@ -57,6 +105,7 @@ export function AdminMatchesPage() {
     setLocationPlaceholder(state.siteSettings.locationText);
     setStatus('Upcoming');
     setPublished(true);
+    setImageMedia(createManagedMedia(null));
     setFormOpen(true);
   }
 
@@ -70,6 +119,7 @@ export function AdminMatchesPage() {
     setLocationPlaceholder(sanitizeVerifiedMatchField(m.locationPlaceholder));
     setStatus(m.status);
     setPublished(m.published !== false);
+    setImageMedia(createManagedMedia(m.imagePath ?? null, m.imageTransform));
     setFormOpen(true);
   }
 
@@ -80,7 +130,7 @@ export function AdminMatchesPage() {
     setResultSummary(sanitizeVerifiedMatchField(m.resultSummary));
   }
 
-  function handleSaveMatch(event: FormEvent<HTMLFormElement>) {
+  async function handleSaveMatch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanedTitle = sanitizeVerifiedMatchField(title);
     const cleanedAcademy = sanitizeVerifiedMatchField(academyTeam);
@@ -97,28 +147,12 @@ export function AdminMatchesPage() {
       return;
     }
 
-    if (editing) {
-      setMatches((prev) =>
-        prev.map((m) =>
-          m.id === editing.id
-            ? {
-                ...m,
-                title: cleanedTitle,
-                matchType,
-                academyTeam: cleanedAcademy,
-                opponentTeam: cleanedOpponent,
-                datePlaceholder: cleanedDate,
-                locationPlaceholder: cleanedLocation,
-                status,
-                published,
-              }
-            : m,
-        ),
-      );
-      showToast('Match Updated', `${cleanedTitle} saved.`);
-    } else {
-      const next: AdminMatch = {
-        id: `match-${Date.now()}`,
+    const imagePath = imageMedia.src?.trim() || undefined;
+    const imageTransform = imagePath ? imageMedia.transform : undefined;
+
+    setIsSaving(true);
+    try {
+      const payload: Omit<AdminMatch, 'id'> = {
         title: cleanedTitle,
         matchType,
         academyTeam: cleanedAcademy,
@@ -126,18 +160,31 @@ export function AdminMatchesPage() {
         datePlaceholder: cleanedDate,
         locationPlaceholder: cleanedLocation,
         status,
-        academyScore: '',
-        opponentScore: '',
-        resultSummary: '',
+        academyScore: editing?.academyScore ?? '',
+        opponentScore: editing?.opponentScore ?? '',
+        resultSummary: editing?.resultSummary ?? '',
+        imagePath,
+        imageTransform,
         published,
       };
-      setMatches((prev) => [next, ...prev]);
-      showToast('Match Created', `${next.title} added to schedule.`);
+
+      const res = await saveMatch(payload, editing?.id);
+      if (!res.ok) {
+        showToast('Save Failed', res.error ?? 'Could not save match record.', 'warning');
+        return;
+      }
+
+      showToast(
+        editing ? 'Match Updated' : 'Match Created',
+        editing ? `${cleanedTitle} saved.` : `${cleanedTitle} added to schedule.`,
+      );
+      setFormOpen(false);
+    } finally {
+      setIsSaving(false);
     }
-    setFormOpen(false);
   }
 
-  function handleSaveScorecard(event: FormEvent<HTMLFormElement>) {
+  async function handleSaveScorecard(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!scorecardMatch) return;
     const cleanedAcademyScore = sanitizeVerifiedMatchField(academyScore);
@@ -149,28 +196,38 @@ export function AdminMatchesPage() {
       return;
     }
 
-    setMatches((prev) =>
-      prev.map((m) =>
-        m.id === scorecardMatch.id
-          ? {
-              ...m,
-              academyScore: cleanedAcademyScore,
-              opponentScore: cleanedOpponentScore,
-              resultSummary: cleanedSummary,
-              status: 'Completed',
-            }
-          : m,
-      ),
-    );
-    showToast('Scorecard Saved', `${scorecardMatch.title} marked Completed.`);
-    setScorecardMatch(null);
+    setIsSaving(true);
+    try {
+      const { id: existingId, ...rest } = scorecardMatch;
+      const res = await saveMatch(
+        {
+          ...rest,
+          academyScore: cleanedAcademyScore,
+          opponentScore: cleanedOpponentScore,
+          resultSummary: cleanedSummary,
+          status: 'Completed',
+        },
+        existingId,
+      );
+      if (!res.ok) {
+        showToast('Save Failed', res.error ?? 'Could not update scorecard.', 'warning');
+        return;
+      }
+      showToast('Scorecard Saved', `${scorecardMatch.title} marked Completed.`);
+      setScorecardMatch(null);
+    } finally {
+      setIsSaving(false);
+    }
   }
 
-  function togglePublish(m: AdminMatch) {
+  async function togglePublish(m: AdminMatch) {
     const nextPublished = m.published === false;
-    setMatches((prev) =>
-      prev.map((item) => (item.id === m.id ? { ...item, published: nextPublished } : item)),
-    );
+    const { id: existingId, ...rest } = m;
+    const res = await saveMatch({ ...rest, published: nextPublished }, existingId);
+    if (!res.ok) {
+      showToast('Update Failed', res.error ?? 'Could not update match visibility.', 'warning');
+      return;
+    }
     showToast(
       nextPublished ? 'Match Published' : 'Match Hidden',
       `${m.title} visibility updated.`,
@@ -191,6 +248,25 @@ export function AdminMatchesPage() {
         }
       />
 
+      {state.matches.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {MATCH_STATUS_FILTERS.map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => handleStatusFilterChange(st)}
+              className={`rounded-[10px] border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                statusFilter === st
+                  ? 'border-[#07152C] bg-[#07152C] text-white dark:border-[#D5A52B] dark:bg-[#D5A52B] dark:text-[#050D1B]'
+                  : 'border-[#E2E8F0] bg-white text-[#07152C] hover:border-[#07152C]/40 dark:border-white/15 dark:bg-[#0F213B] dark:text-[#E2E8F0]'
+              }`}
+            >
+              {st === 'All' ? 'All Matches' : st}
+            </button>
+          ))}
+        </div>
+      )}
+
       {state.matches.length === 0 ? (
         <Card padding="md">
           <AdminEmptyState
@@ -204,9 +280,26 @@ export function AdminMatchesPage() {
             }
           />
         </Card>
+      ) : filteredMatches.length === 0 ? (
+        <Card padding="md">
+          <AdminEmptyState
+            title={`No ${statusFilter} matches found`}
+            description="Adjust the status filter to view other scheduled or completed matches."
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleStatusFilterChange('All')}
+              >
+                Show All Matches
+              </Button>
+            }
+          />
+        </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:items-start">
-          {state.matches.map((m) => {
+          {filteredMatches.map((m) => {
             const academyScoreDisplay = sanitizeVerifiedMatchField(m.academyScore);
             const opponentScoreDisplay = sanitizeVerifiedMatchField(m.opponentScore);
             const summaryDisplay = sanitizeVerifiedMatchField(m.resultSummary);
@@ -214,6 +307,14 @@ export function AdminMatchesPage() {
 
             return (
               <Card key={m.id} padding="md" className="space-y-4">
+                <MatchImageFrame
+                  src={m.imagePath}
+                  alt={m.title}
+                  transform={m.imageTransform}
+                  emptyLabel="No match image added"
+                  className="aspect-[16/9] w-full rounded-[10px]"
+                />
+
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B] dark:text-[#A3B4CC]">
@@ -268,7 +369,7 @@ export function AdminMatchesPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => togglePublish(m)}
+                    onClick={() => void togglePublish(m)}
                   >
                     {m.published !== false ? (
                       <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -309,8 +410,9 @@ export function AdminMatchesPage() {
         open={formOpen}
         onClose={() => setFormOpen(false)}
         title={editing ? 'Edit Match / Event' : 'Create Match / Event'}
+        maxWidth="xl"
       >
-        <form onSubmit={handleSaveMatch} className="space-y-4">
+        <form onSubmit={(e) => void handleSaveMatch(e)} className="space-y-4">
           <Input
             label="Match / Event Title"
             value={title}
@@ -366,6 +468,17 @@ export function AdminMatchesPage() {
             />
           </div>
 
+          <ImageManager
+            label="Match / Event Image (Optional)"
+            emptyPlaceholderLabel="No match image added"
+            helperText="Upload to academy-media storage or apply an HTTPS image URL. Leave blank to display a neutral placeholder."
+            value={imageMedia}
+            onChange={setImageMedia}
+            aspectRatio="16/9"
+            storageFolder="matches"
+            httpsOnly
+          />
+
           <label className="inline-flex items-center gap-2.5 text-sm text-[#07152C] dark:text-[#E2E8F0] cursor-pointer">
             <input
               type="checkbox"
@@ -380,8 +493,8 @@ export function AdminMatchesPage() {
             <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              {editing ? 'Save Match' : 'Create Match'}
+            <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+              {isSaving ? 'Saving...' : editing ? 'Save Match' : 'Create Match'}
             </Button>
           </div>
         </form>
@@ -394,7 +507,7 @@ export function AdminMatchesPage() {
         maxWidth="md"
       >
         {scorecardMatch && (
-          <form onSubmit={handleSaveScorecard} className="space-y-4">
+          <form onSubmit={(e) => void handleSaveScorecard(e)} className="space-y-4">
             <Input
               label={`${scorecardMatch.academyTeam} Score`}
               value={academyScore}
@@ -424,8 +537,8 @@ export function AdminMatchesPage() {
               >
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" size="sm">
-                Save Scorecard
+              <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+                {isSaving ? 'Saving...' : 'Save Scorecard'}
               </Button>
             </div>
           </form>
@@ -437,8 +550,14 @@ export function AdminMatchesPage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => {
           if (!deleteTarget) return;
-          setMatches((prev) => prev.filter((m) => m.id !== deleteTarget.id));
-          showToast('Match Deleted', `${deleteTarget.title} removed.`, 'warning');
+          const target = deleteTarget;
+          void removeMatch(target.id).then((res) => {
+            if (res.ok) {
+              showToast('Match Deleted', `${target.title} removed.`, 'warning');
+            } else {
+              showToast('Delete Failed', res.error ?? 'Could not remove match.', 'warning');
+            }
+          });
         }}
         title="Delete Match / Event"
         message={`Remove "${deleteTarget?.title ?? ''}" from matches and events?`}

@@ -5,6 +5,7 @@ import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { isVerifiedPublishedMatch, sanitizeVerifiedMatchField } from '@/src/utils/matches';
 import { PageContainer } from '@/src/components/layout/PageContainer';
 import { RevealSection } from '@/src/components/motion/MotionPrimitives';
+import { MatchImageFrame } from '@/src/components/matches/MatchImageFrame';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
 import { CtaBanner } from '@/src/components/ui/CtaBanner';
@@ -97,7 +98,16 @@ export function MatchDetailPage() {
 
       <PageContainer className="mt-10 sm:mt-14 space-y-12 sm:space-y-16">
       <RevealSection>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-6">
+          <MatchImageFrame
+            src={match.imagePath}
+            alt={match.title}
+            transform={match.imageTransform}
+            emptyLabel="No match image published"
+            className="aspect-[16/9] max-h-[360px] w-full rounded-[16px]"
+          />
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Card className="lg:col-span-5 space-y-4" padding="lg">
             <h2 className="text-lg font-bold text-[#07152C] dark:text-white">Match Information</h2>
             <div className="space-y-3 border-t border-[#E2E8F0] pt-4 text-sm text-[#475569] dark:border-white/10 dark:text-[#B4C4DC]">
@@ -173,6 +183,7 @@ export function MatchDetailPage() {
               </div>
             )}
           </Card>
+          </div>
         </div>
       </RevealSection>
 

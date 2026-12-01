@@ -93,6 +93,7 @@ export interface AdminBatch {
   assignedStudentIds: string[];
   timingPlaceholder: string;
   status: BatchStatus;
+  isDatabaseBacked?: boolean;
 }
 
 export interface AdminScheduleItem {
@@ -172,6 +173,8 @@ export interface AdminMatch {
   academyScore: string;
   opponentScore: string;
   resultSummary: string;
+  imagePath?: string;
+  imageTransform?: ImageTransformConfig;
   published?: boolean;
 }
 

@@ -1,8 +1,10 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Eye, Layers, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
-import type { AdminStudent, StudentStatus } from '@/src/types/admin';
+import { isValidUuid } from '@/src/services/supabaseAcademyService';
+import type { AdminBatch, AdminStudent, StudentStatus } from '@/src/types/admin';
 import {
   AdminConfirmDialog,
   AdminEmptyState,
@@ -24,10 +26,18 @@ const STATUS_BADGE_MAP: Record<StudentStatus, 'success' | 'danger' | 'neutral'> 
   Inactive: 'danger',
 };
 
+function parseStudentStatusParam(raw: string | null): 'All' | StudentStatus {
+  if (raw === 'Active' || raw === 'On Hold' || raw === 'Inactive') {
+    return raw;
+  }
+  return 'All';
+}
+
 export function AdminStudentsPage() {
   useDocumentTitle('Student Management');
   const { showToast } = useAdminToast();
-  const { state, saveStudent, removeStudent } = useAcademyState();
+  const { state, isBackendConnected, saveStudent, removeStudent } = useAcademyState();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const programOptions = useMemo(() => {
     const titles = state.programs.map((p) => p.title);
@@ -37,11 +47,43 @@ export function AdminStudentsPage() {
   }, [state.programs]);
 
   const batchOptions = state.batches;
+  const databaseBackedBatches = useMemo(
+    () =>
+      batchOptions.filter(
+        (b) => isValidUuid(b.id) && (!isBackendConnected || b.isDatabaseBacked !== false),
+      ),
+    [batchOptions, isBackendConnected],
+  );
+
+  function isLocalOnlyBatch(batch: AdminBatch | undefined, batchId: string): boolean {
+    if (!batchId) return false;
+    if (!isBackendConnected) return false;
+    return !isValidUuid(batchId) || batch?.isDatabaseBacked === false;
+  }
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | StudentStatus>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | StudentStatus>(() =>
+    parseStudentStatusParam(searchParams.get('status')),
+  );
   const [programFilter, setProgramFilter] = useState<string>('All');
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setStatusFilter(parseStudentStatusParam(searchParams.get('status')));
+    setPage(1);
+  }, [searchParams]);
+
+  function handleStatusFilterChange(next: 'All' | StudentStatus) {
+    setStatusFilter(next);
+    setPage(1);
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'All') {
+      nextParams.delete('status');
+    } else {
+      nextParams.set('status', next);
+    }
+    setSearchParams(nextParams, { replace: true });
+  }
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<AdminStudent | null>(null);
@@ -51,8 +93,8 @@ export function AdminStudentsPage() {
     contactPlaceholder: '',
     guardianName: '',
     program: programOptions[0] ?? 'Tape Ball Batting',
-    batchId: batchOptions[0]?.id ?? '',
-    batchName: batchOptions[0]?.name ?? 'Unassigned',
+    batchId: databaseBackedBatches[0]?.id ?? '',
+    batchName: databaseBackedBatches[0]?.name ?? 'Unassigned',
     status: 'Active' as StudentStatus,
     notes: '',
   });
@@ -63,6 +105,7 @@ export function AdminStudentsPage() {
   const [assignStudent, setAssignStudent] = useState<AdminStudent | null>(null);
   const [assignProgram, setAssignProgram] = useState('');
   const [assignBatchId, setAssignBatchId] = useState('');
+  const [assignError, setAssignError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminStudent | null>(null);
 
   const pageSize = 8;
@@ -96,8 +139,8 @@ export function AdminStudentsPage() {
       contactPlaceholder: '',
       guardianName: '',
       program: programOptions[0] ?? 'Tape Ball Batting',
-      batchId: batchOptions[0]?.id ?? '',
-      batchName: batchOptions[0]?.name ?? 'Unassigned',
+      batchId: databaseBackedBatches[0]?.id ?? '',
+      batchName: databaseBackedBatches[0]?.name ?? 'Unassigned',
       status: 'Active',
       notes: '',
     });
@@ -106,6 +149,14 @@ export function AdminStudentsPage() {
   }
 
   function openEditModal(student: AdminStudent) {
+    const matchedById = student.batchId
+      ? batchOptions.find((b) => b.id === student.batchId)
+      : undefined;
+    const matchedByName =
+      !matchedById && student.batchName && student.batchName !== 'Unassigned'
+        ? batchOptions.find((b) => b.name === student.batchName)
+        : undefined;
+
     setEditingStudent(student);
     setFormState({
       fullName: student.fullName,
@@ -113,7 +164,7 @@ export function AdminStudentsPage() {
       contactPlaceholder: student.contactPlaceholder,
       guardianName: student.guardianName,
       program: student.program,
-      batchId: student.batchId,
+      batchId: matchedById?.id ?? matchedByName?.id ?? student.batchId,
       batchName: student.batchName,
       status: student.status,
       notes: student.notes,
@@ -132,6 +183,13 @@ export function AdminStudentsPage() {
 
     const matchedBatch = batchOptions.find((b) => b.id === formState.batchId);
     const batchName = matchedBatch?.name ?? (formState.batchId ? formState.batchName : 'Unassigned');
+
+    if (isLocalOnlyBatch(matchedBatch, formState.batchId)) {
+      setFormError(
+        `Cannot enroll student into "${batchName}": this batch is local-only and does not have a saved Supabase batch UUID. Save or select a database-backed batch in Batch Management first, or choose "Unassigned (Assign Later)".`,
+      );
+      return;
+    }
 
     setIsSaving(true);
     try {
@@ -169,15 +227,35 @@ export function AdminStudentsPage() {
   }
 
   function openAssignModal(student: AdminStudent) {
+    const matchedById = student.batchId
+      ? batchOptions.find((b) => b.id === student.batchId)
+      : undefined;
+    const matchedByName =
+      !matchedById && student.batchName && student.batchName !== 'Unassigned'
+        ? batchOptions.find((b) => b.name === student.batchName)
+        : undefined;
+
     setAssignStudent(student);
     setAssignProgram(student.program);
-    setAssignBatchId(student.batchId || batchOptions[0]?.id || '');
+    setAssignBatchId(
+      matchedById?.id ?? matchedByName?.id ?? databaseBackedBatches[0]?.id ?? '',
+    );
+    setAssignError(null);
   }
 
   async function handleSaveAssignment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!assignStudent) return;
+    setAssignError(null);
+
     const matchedBatch = batchOptions.find((b) => b.id === assignBatchId);
+    if (isLocalOnlyBatch(matchedBatch, assignBatchId)) {
+      setAssignError(
+        `Cannot assign "${matchedBatch?.name || assignBatchId}": this batch is local-only without a saved Supabase UUID. Save or select a database-backed batch in Batch Management first, or choose "Unassigned".`,
+      );
+      return;
+    }
+
     setIsSaving(true);
     try {
       const res = await saveStudent(
@@ -197,7 +275,7 @@ export function AdminStudentsPage() {
         assignStudent.id,
       );
       if (!res.ok) {
-        showToast('Placement Error', res.error ?? 'Unable to update batch assignment.', 'warning');
+        setAssignError(res.error ?? 'Unable to update batch assignment.');
         return;
       }
       showToast('Placement Updated', `${assignStudent.fullName} assigned to ${assignProgram}.`);
@@ -248,8 +326,7 @@ export function AdminStudentsPage() {
               aria-label="Filter by student status"
               value={statusFilter}
               onChange={(e) => {
-                setStatusFilter(e.target.value as 'All' | StudentStatus);
-                setPage(1);
+                handleStatusFilterChange(e.target.value as 'All' | StudentStatus);
               }}
               className="h-10 w-full rounded-[10px] border border-[#E2E8F0] bg-white px-3 text-sm text-[#07152C] dark:border-white/15 dark:bg-[#07152C] dark:text-white"
             >
@@ -302,7 +379,7 @@ export function AdminStudentsPage() {
                     size="sm"
                     onClick={() => {
                       setSearchQuery('');
-                      setStatusFilter('All');
+                      handleStatusFilterChange('All');
                       setProgramFilter('All');
                     }}
                   >
@@ -472,7 +549,12 @@ export function AdminStudentsPage() {
             onChange={(e) => setFormState((prev) => ({ ...prev, batchId: e.target.value }))}
             options={[
               { value: '', label: 'Unassigned (Assign Later)' },
-              ...batchOptions.map((b) => ({ value: b.id, label: b.name })),
+              ...batchOptions.map((b) => ({
+                value: b.id,
+                label: isLocalOnlyBatch(b, b.id)
+                  ? `${b.name} (Local only — save in Batches first)`
+                  : b.name,
+              })),
             ]}
           />
 
@@ -591,9 +673,19 @@ export function AdminStudentsPage() {
             onChange={(e) => setAssignBatchId(e.target.value)}
             options={[
               { value: '', label: 'Unassigned' },
-              ...batchOptions.map((b) => ({ value: b.id, label: b.name })),
+              ...batchOptions.map((b) => ({
+                value: b.id,
+                label: isLocalOnlyBatch(b, b.id)
+                  ? `${b.name} (Local only — save in Batches first)`
+                  : b.name,
+              })),
             ]}
           />
+          {assignError && (
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+              {assignError}
+            </p>
+          )}
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
             <Button type="button" variant="outline" size="sm" onClick={() => setAssignStudent(null)}>
               Cancel

@@ -40,10 +40,14 @@ export function AdminDashboardPage() {
   const upcomingMatches = state.matches.filter((m) => m.status === 'Upcoming').length;
   const paidFees = state.feeRecords.filter((f) => f.status === 'Paid').length;
 
-  const programTrackChartData = state.programs.slice(0, 6).map((prog) => ({
-    label: prog.title.split(' ')[0] || prog.code,
-    value: state.students.filter((s) => s.program === prog.title).length,
-  }));
+  const programTrackChartData = state.programs.slice(0, 6).map((prog) => {
+    const cleanTitle = prog.title.replace(/^Tape Ball\s+/i, '').trim();
+    return {
+      id: prog.id,
+      label: cleanTitle.split(/\s+/)[0] || prog.code,
+      value: state.students.filter((s) => s.program === prog.title).length,
+    };
+  });
 
   return (
     <div className="space-y-5">
@@ -74,6 +78,7 @@ export function AdminDashboardPage() {
           }
           icon={Users}
           tone="navy"
+          to={`${ADMIN_BASE_PATH}/students`}
         />
         <AdminStatCard
           label="Active Students"
@@ -81,18 +86,21 @@ export function AdminDashboardPage() {
           hint="Currently assigned to active training"
           icon={UserCheck}
           tone="gold"
+          to={`${ADMIN_BASE_PATH}/students?status=Active`}
         />
         <AdminStatCard
           label="Coaching Staff"
           value={totalCoaches}
           hint={totalCoaches === 0 ? 'Publish coach profiles in Coaches' : 'Verified staff profiles'}
           icon={UserCheck}
+          to={`${ADMIN_BASE_PATH}/coaches`}
         />
         <AdminStatCard
           label="Published Programs"
           value={activePrograms}
           hint={`Out of ${state.programs.length} academy tracks`}
           icon={BookOpen}
+          to={`${ADMIN_BASE_PATH}/programs`}
         />
         <AdminStatCard
           label="Pending Admissions"
@@ -100,12 +108,14 @@ export function AdminDashboardPage() {
           hint="Pending or Under Review"
           icon={FileCheck2}
           tone={pendingAdmissions > 0 ? 'red' : 'default'}
+          to={`${ADMIN_BASE_PATH}/admissions?status=pending-review`}
         />
         <AdminStatCard
           label="Upcoming Matches"
           value={upcomingMatches}
           hint="Scheduled academy fixtures"
           icon={Trophy}
+          to={`${ADMIN_BASE_PATH}/matches?status=Upcoming`}
         />
         <AdminStatCard
           label="Fee Records"
@@ -117,12 +127,14 @@ export function AdminDashboardPage() {
           }
           icon={CreditCard}
           tone="gold"
+          to={`${ADMIN_BASE_PATH}/fees`}
         />
         <AdminStatCard
           label="Training Batches"
           value={state.batches.length}
           hint="Active morning, evening & weekend groups"
           icon={BookOpen}
+          to={`${ADMIN_BASE_PATH}/batches`}
         />
       </div>
 
@@ -340,7 +352,13 @@ export function AdminDashboardPage() {
                       className="hover:bg-[#F5F7FA]/70 dark:hover:bg-[#162B4D]/60"
                     >
                       <td className="py-2.5 pr-3 font-mono font-semibold text-[#07152C] dark:text-[#D5A52B] whitespace-nowrap">
-                        {app.referencePlaceholder}
+                        {app.referencePlaceholder ? (
+                          app.referencePlaceholder
+                        ) : (
+                          <span className="font-sans font-normal text-[#64748B] dark:text-[#7F95B8]">
+                            —
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 pr-3 font-medium text-[#07152C] dark:text-white">
                         {app.applicantName}

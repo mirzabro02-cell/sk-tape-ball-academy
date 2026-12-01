@@ -13,13 +13,18 @@ import { ACADEMY_BRAND } from '@/src/data/brand';
 import { DEFAULT_LEGAL_DOCUMENTS } from '@/src/data/legalContent';
 import { isSupabaseConfigured, rawSupabase } from '@/src/services/supabaseClient';
 import {
+  deleteSupabaseBatch,
+  deleteSupabaseMatch,
   deleteSupabaseStudent,
   fetchCoreSupabaseData,
   fetchSupabaseCmsSnapshot,
   insertSupabaseAdmission,
+  isValidUuid,
   lookupSupabaseApplicationStatus,
   saveSupabaseCmsSnapshot,
   updateSupabaseAdmission,
+  upsertSupabaseBatch,
+  upsertSupabaseMatch,
   upsertSupabaseStudent,
   type RegistrationSubmitInput,
   type RepositoryActionResult,
@@ -1168,7 +1173,12 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
     },
     coaches: Array.isArray(raw.coaches) ? raw.coaches : DEFAULT_STATE.coaches,
     programs: normalizedPrograms,
-    batches: Array.isArray(raw.batches) ? raw.batches : DEFAULT_STATE.batches,
+    batches: Array.isArray(raw.batches)
+      ? raw.batches.map((b) => ({
+          ...b,
+          isDatabaseBacked: isSupabaseConfigured ? b.isDatabaseBacked === true : false,
+        }))
+      : DEFAULT_STATE.batches,
     schedules: Array.isArray(raw.schedules) ? raw.schedules : DEFAULT_STATE.schedules,
     matches: Array.isArray(raw.matches) ? raw.matches : DEFAULT_STATE.matches,
     achievements: Array.isArray(raw.achievements) ? raw.achievements : DEFAULT_STATE.achievements,
@@ -1224,6 +1234,16 @@ export interface AcademyStateContextValue {
     existingId?: string,
   ) => Promise<RepositoryActionResult<AdminStudent>>;
   removeStudent: (id: string) => Promise<RepositoryActionResult>;
+  saveBatch: (
+    input: Omit<AdminBatch, 'id' | 'isDatabaseBacked'>,
+    existingId?: string,
+  ) => Promise<RepositoryActionResult<AdminBatch>>;
+  removeBatch: (id: string) => Promise<RepositoryActionResult>;
+  saveMatch: (
+    input: Omit<AdminMatch, 'id'>,
+    existingId?: string,
+  ) => Promise<RepositoryActionResult<AdminMatch>>;
+  removeMatch: (id: string) => Promise<RepositoryActionResult>;
   reviewAdmission: (
     id: string,
     status: AdmissionDecisionStatus,
@@ -1311,6 +1331,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
   const [storageError, setStorageError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const cmsSaveTimerRef = useRef<number | null>(null);
+  const matchesTableAvailableRef = useRef<boolean>(false);
 
   useEffect(() => {
     try {
@@ -1420,20 +1441,64 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       }
 
       if (res.ok && res.data) {
+        const coreData = res.data;
+        matchesTableAvailableRef.current = coreData.matchesTableAvailable;
+
         setState((prev) => {
           const mergedCms =
             cmsRes.ok && cmsRes.data
               ? mergeLoadedState({
                   ...(cmsRes.data as Partial<AcademyPersistedState>),
-                  students: res.data!.students,
-                  applications: res.data!.applications,
+                  students: coreData.students,
+                  applications: coreData.applications,
                 })
               : {
                   ...prev,
-                  students: res.data!.students,
-                  applications: res.data!.applications,
+                  students: coreData.students,
+                  applications: coreData.applications,
                 };
-          return mergedCms;
+
+          let resolvedBatches = mergedCms.batches;
+          if (coreData.batchesTableAvailable && coreData.batches) {
+            const dbIds = new Set(coreData.batches.map((b) => b.id));
+            const unsavedLegacyBatches = mergedCms.batches
+              .filter((b) => !dbIds.has(b.id) && !isValidUuid(b.id))
+              .map((b) => ({ ...b, isDatabaseBacked: false }));
+            resolvedBatches = [...coreData.batches, ...unsavedLegacyBatches];
+          } else if (isSupabaseConfigured) {
+            resolvedBatches = mergedCms.batches.map((b) => ({
+              ...b,
+              isDatabaseBacked: false,
+            }));
+          }
+
+          let resolvedMatches = mergedCms.matches;
+          if (coreData.matchesTableAvailable && coreData.matches) {
+            const cmsById = new Map(mergedCms.matches.map((m) => [m.id, m]));
+            const dbMatches = coreData.matches.map((dbMatch) => {
+              const cmsMatch = cmsById.get(dbMatch.id);
+              return {
+                ...dbMatch,
+                imagePath: dbMatch.imagePath || cmsMatch?.imagePath,
+                imageTransform: dbMatch.imagePath
+                  ? dbMatch.imageTransform
+                  : cmsMatch?.imageTransform,
+                published:
+                  typeof cmsMatch?.published === 'boolean' ? cmsMatch.published : dbMatch.published,
+              };
+            });
+            const dbMatchIds = new Set(dbMatches.map((m) => m.id));
+            const cmsOnlyMatches = mergedCms.matches.filter(
+              (m) => !dbMatchIds.has(m.id) && !isValidUuid(m.id),
+            );
+            resolvedMatches = [...dbMatches, ...cmsOnlyMatches];
+          }
+
+          return {
+            ...mergedCms,
+            batches: resolvedBatches,
+            matches: resolvedMatches,
+          };
         });
       } else if (cmsRes.ok && cmsRes.data) {
         setState((prev) =>
@@ -1525,7 +1590,12 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
   ): Promise<RepositoryActionResult<AdminStudent>> {
     if (isSupabaseConfigured) {
       setDbError(null);
-      const res = await upsertSupabaseStudent(input, existingId);
+      const selectedBatch = input.batchId
+        ? state.batches.find((b) => b.id === input.batchId)
+        : undefined;
+      const res = await upsertSupabaseStudent(input, existingId, {
+        batchIsDatabaseBacked: selectedBatch ? selectedBatch.isDatabaseBacked : undefined,
+      });
       if (!res.ok || !res.data) {
         setDbError(res.error ?? 'Failed to save student.');
         return res;
@@ -1583,6 +1653,158 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     return { ok: true };
   }
 
+  async function saveBatch(
+    input: Omit<AdminBatch, 'id' | 'isDatabaseBacked'>,
+    existingId?: string,
+  ): Promise<RepositoryActionResult<AdminBatch>> {
+    if (isSupabaseConfigured) {
+      setDbError(null);
+      const existingBatch = existingId
+        ? state.batches.find((b) => b.id === existingId)
+        : undefined;
+      const res = await upsertSupabaseBatch(input, existingId, {
+        isDatabaseBacked: existingBatch?.isDatabaseBacked,
+      });
+      if (!res.ok || !res.data) {
+        setDbError(res.error ?? 'Failed to save batch.');
+        return res;
+      }
+      const saved = res.data;
+      setState((prev) => {
+        const nextBatches = existingId
+          ? prev.batches.map((b) => (b.id === existingId ? saved : b))
+          : [saved, ...prev.batches];
+        const nextStudents =
+          existingId && existingBatch
+            ? prev.students.map((s) =>
+                s.batchId === existingId ||
+                (existingBatch.name !== saved.name && s.batchId === saved.id)
+                  ? { ...s, batchId: saved.id, batchName: saved.name }
+                  : s,
+              )
+            : prev.students;
+        const nextState: AcademyPersistedState = {
+          ...prev,
+          batches: nextBatches,
+          students: nextStudents,
+        };
+        scheduleCmsPersist(nextState);
+        return nextState;
+      });
+      return res;
+    }
+
+    const localId = existingId || `batch-${Date.now()}`;
+    const localBatch: AdminBatch = {
+      id: localId,
+      ...input,
+      isDatabaseBacked: false,
+    };
+    setState((prev) => {
+      const nextBatches = existingId
+        ? prev.batches.map((b) => (b.id === existingId ? localBatch : b))
+        : [localBatch, ...prev.batches];
+      const nextStudents = existingId
+        ? prev.students.map((s) =>
+            s.batchId === existingId ? { ...s, batchName: localBatch.name } : s,
+          )
+        : prev.students;
+      return {
+        ...prev,
+        batches: nextBatches,
+        students: nextStudents,
+      };
+    });
+    return { ok: true, data: localBatch };
+  }
+
+  async function removeBatch(id: string): Promise<RepositoryActionResult> {
+    if (isSupabaseConfigured) {
+      setDbError(null);
+      const res = await deleteSupabaseBatch(id);
+      if (!res.ok) {
+        setDbError(res.error ?? 'Failed to remove batch.');
+        return res;
+      }
+    }
+    setState((prev) => {
+      const nextState: AcademyPersistedState = {
+        ...prev,
+        batches: prev.batches.filter((b) => b.id !== id),
+        students: prev.students.map((s) =>
+          s.batchId === id ? { ...s, batchId: '', batchName: 'Unassigned' } : s,
+        ),
+      };
+      scheduleCmsPersist(nextState);
+      return nextState;
+    });
+    return { ok: true };
+  }
+
+  async function saveMatch(
+    input: Omit<AdminMatch, 'id'>,
+    existingId?: string,
+  ): Promise<RepositoryActionResult<AdminMatch>> {
+    if (isSupabaseConfigured && matchesTableAvailableRef.current) {
+      setDbError(null);
+      const res = await upsertSupabaseMatch(input, existingId);
+      if (res.ok && res.data) {
+        const saved = res.data;
+        setState((prev) => {
+          const nextState: AcademyPersistedState = {
+            ...prev,
+            matches: existingId
+              ? prev.matches.map((m) => (m.id === existingId ? saved : m))
+              : [saved, ...prev.matches],
+          };
+          scheduleCmsPersist(nextState);
+          return nextState;
+        });
+        return res;
+      }
+      if (!res.schemaMissingHint) {
+        setDbError(res.error ?? 'Failed to save match.');
+        return res;
+      }
+    }
+
+    const matchRecord: AdminMatch = {
+      id: existingId || `match-${Date.now()}`,
+      ...input,
+    };
+    setState((prev) => {
+      const nextState: AcademyPersistedState = {
+        ...prev,
+        matches: existingId
+          ? prev.matches.map((m) => (m.id === existingId ? matchRecord : m))
+          : [matchRecord, ...prev.matches],
+      };
+      scheduleCmsPersist(nextState);
+      return nextState;
+    });
+    return { ok: true, data: matchRecord };
+  }
+
+  async function removeMatch(id: string): Promise<RepositoryActionResult> {
+    if (isSupabaseConfigured && matchesTableAvailableRef.current) {
+      setDbError(null);
+      const res = await deleteSupabaseMatch(id);
+      if (!res.ok && !res.schemaMissingHint) {
+        setDbError(res.error ?? 'Failed to remove match.');
+        return res;
+      }
+    }
+    setState((prev) => {
+      const nextState: AcademyPersistedState = {
+        ...prev,
+        matches: prev.matches.filter((m) => m.id !== id),
+      };
+      scheduleCmsPersist(nextState);
+      return nextState;
+    });
+    return { ok: true };
+  }
+
   async function reviewAdmission(
     id: string,
     status: AdmissionDecisionStatus,
@@ -1631,7 +1853,11 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       batchName: batch?.name ?? 'Unassigned',
       status: 'Active',
       attendanceRate: 100,
-      notes: app.reviewerNotes || `Converted from application ${app.referencePlaceholder}.`,
+      notes:
+        app.reviewerNotes ||
+        (app.referencePlaceholder
+          ? `Converted from application ${app.referencePlaceholder}.`
+          : 'Converted from admission application.'),
     };
 
     const studentRes = await saveStudent(studentPayload);
@@ -1687,6 +1913,10 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         lookupApplication,
         saveStudent,
         removeStudent,
+        saveBatch,
+        removeBatch,
+        saveMatch,
+        removeMatch,
         reviewAdmission,
         convertAdmissionToStudent,
         updateSiteSettings: (updater) =>

@@ -5,10 +5,15 @@ import {
 } from '@/src/services/supabaseClient';
 import type {
   AdminApplication,
+  AdminBatch,
+  AdminMatch,
   AdminStudent,
   AdmissionDecisionStatus,
+  BatchStatus,
+  MatchRecordStatus,
   StudentStatus,
 } from '@/src/types/admin';
+import { normalizeImageTransform, type ImageTransformConfig } from '@/src/types/media';
 
 /**
  * Verified Core Supabase Repository
@@ -114,10 +119,92 @@ function isSchemaColumnOrTableError(message: string): boolean {
   );
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: string | null | undefined): boolean {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
 function normalizeNullableUuid(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  return UUID_REGEX.test(trimmed) ? trimmed : null;
+}
+
+function mapBatchRow(row: Record<string, unknown>, index: number): AdminBatch {
+  const rawId = typeof row.id === 'string' ? row.id.trim() : '';
+  const validStatuses: BatchStatus[] = ['Open', 'Full', 'Upcoming', 'Archived'];
+  const rawStatus = String(row.status ?? 'Open');
+  const status: BatchStatus = validStatuses.includes(rawStatus as BatchStatus)
+    ? (rawStatus as BatchStatus)
+    : 'Open';
+
+  return {
+    id: rawId || `batch-row-${index}`,
+    name: String(row.name ?? 'Unnamed Batch'),
+    programTitle: String(row.program_title ?? row.program ?? 'General Training'),
+    coachId: normalizeNullableUuid(typeof row.coach_id === 'string' ? row.coach_id : null) ?? '',
+    coachName:
+      typeof row.coach_name === 'string' && row.coach_name.trim().length > 0
+        ? row.coach_name
+        : 'To Be Assigned',
+    capacity:
+      typeof row.capacity === 'number' && Number.isFinite(row.capacity)
+        ? Math.max(1, row.capacity)
+        : 15,
+    assignedStudentIds: Array.isArray(row.assigned_student_ids)
+      ? row.assigned_student_ids.map(String)
+      : [],
+    timingPlaceholder: String(row.timing_label ?? row.timing_placeholder ?? 'Schedule to be set'),
+    status,
+    isDatabaseBacked: UUID_REGEX.test(rawId),
+  };
+}
+
+function mapMatchRow(row: Record<string, unknown>, index: number): AdminMatch {
+  const validStatuses: MatchRecordStatus[] = ['Upcoming', 'Completed', 'Postponed'];
+  const rawStatus = String(row.status ?? 'Upcoming');
+  const status: MatchRecordStatus = validStatuses.includes(rawStatus as MatchRecordStatus)
+    ? (rawStatus as MatchRecordStatus)
+    : 'Upcoming';
+
+  const validTypes: AdminMatch['matchType'][] = [
+    'Practice Match',
+    'Inter-Batch Challenge',
+    'Night Tape Ball Event',
+  ];
+  const rawType = String(row.match_type ?? 'Night Tape Ball Event');
+  const matchType: AdminMatch['matchType'] = validTypes.includes(rawType as AdminMatch['matchType'])
+    ? (rawType as AdminMatch['matchType'])
+    : 'Night Tape Ball Event';
+
+  const imageUrl =
+    typeof row.image_url === 'string' && row.image_url.trim().length > 0
+      ? row.image_url.trim()
+      : undefined;
+
+  const rawTransform =
+    row.image_transform && typeof row.image_transform === 'object'
+      ? normalizeImageTransform(row.image_transform as Partial<ImageTransformConfig>)
+      : undefined;
+
+  return {
+    id: String(row.id ?? `match-${index}`),
+    title: String(row.title ?? 'Academy Match'),
+    matchType,
+    academyTeam: String(row.academy_team ?? 'SK Tape Ball Academy'),
+    opponentTeam: String(row.opponent_team ?? ''),
+    datePlaceholder: String(row.event_date ?? row.date_placeholder ?? ''),
+    locationPlaceholder: String(row.location_label ?? row.location_placeholder ?? ''),
+    status,
+    academyScore: String(row.academy_score ?? ''),
+    opponentScore: String(row.opponent_score ?? ''),
+    resultSummary: String(row.result_summary ?? ''),
+    imagePath: imageUrl,
+    imageTransform: imageUrl ? rawTransform : undefined,
+    published: typeof row.published === 'boolean' ? row.published : true,
+  };
 }
 
 function mapStudentRow(row: Record<string, unknown>, index: number): AdminStudent {
@@ -176,15 +263,21 @@ export async function fetchCoreSupabaseData(): Promise<
   RepositoryActionResult<{
     students: AdminStudent[];
     applications: AdminApplication[];
+    batches?: AdminBatch[];
+    batchesTableAvailable: boolean;
+    matches?: AdminMatch[];
+    matchesTableAvailable: boolean;
   }>
 > {
   if (!isSupabaseConfigured || !rawSupabase) {
     return { ok: false, error: 'Supabase is not configured in this environment.' };
   }
 
-  const [studentsRes, admissionsRes] = await Promise.all([
+  const [studentsRes, admissionsRes, batchesRes, matchesRes] = await Promise.all([
     rawSupabase.from('students').select('*').order('created_at', { ascending: false }),
     rawSupabase.from('admissions').select('*').order('created_at', { ascending: false }),
+    rawSupabase.from('batches').select('*').order('created_at', { ascending: false }),
+    rawSupabase.from('matches').select('*').order('created_at', { ascending: false }),
   ]);
 
   const errors: string[] = [];
@@ -200,6 +293,9 @@ export async function fetchCoreSupabaseData(): Promise<
     };
   }
 
+  const batchesTableAvailable = !batchesRes.error;
+  const matchesTableAvailable = !matchesRes.error;
+
   return {
     ok: true,
     data: {
@@ -209,6 +305,14 @@ export async function fetchCoreSupabaseData(): Promise<
       applications: (admissionsRes.data ?? []).map((r, i) =>
         mapAdmissionRow(r as Record<string, unknown>, i),
       ),
+      batches: batchesTableAvailable
+        ? (batchesRes.data ?? []).map((r, i) => mapBatchRow(r as Record<string, unknown>, i))
+        : undefined,
+      batchesTableAvailable,
+      matches: matchesTableAvailable
+        ? (matchesRes.data ?? []).map((r, i) => mapMatchRow(r as Record<string, unknown>, i))
+        : undefined,
+      matchesTableAvailable,
     },
   };
 }
@@ -269,13 +373,17 @@ export async function insertSupabaseAdmission(
       ? (rpcRes.data[0] as Record<string, unknown> | undefined)
       : (rpcRes.data as Record<string, unknown> | null);
 
-    if (row && (typeof row.reference_code === 'string' || typeof row.id === 'string')) {
+    const savedRef =
+      row && typeof row.reference_code === 'string' ? row.reference_code.trim() : '';
+
+    if (row && savedRef.length > 0) {
       return {
         ok: true,
         data: {
           application: mapAdmissionRow(
             {
               ...row,
+              reference_code: savedRef,
               applicant_name: input.studentName,
               requested_program: input.requestedProgram,
               age: input.age,
@@ -294,7 +402,7 @@ export async function insertSupabaseAdmission(
 
     return {
       ok: false,
-      error: 'Admission RPC did not return a persisted application record.',
+      error: 'Admission RPC did not return a persisted reference code for the application.',
     };
   }
 
@@ -307,9 +415,9 @@ export async function insertSupabaseAdmission(
     };
   }
 
-  // 2. Fallback when submit_public_admission RPC is not deployed yet:
-  //    try insert().select('*').single(), and only if SELECT is blocked by RLS (42501),
-  //    perform minimal insert without fabricating a reference code.
+  // 2. Fallback only when submit_public_admission RPC is not deployed yet and SELECT returns
+  //    the persisted database-generated reference_code. Never perform a blind insert that
+  //    leaves reference_code blank or unreturned.
   const { data, error } = await rawSupabase
     .from('admissions')
     .insert(payload)
@@ -317,9 +425,18 @@ export async function insertSupabaseAdmission(
     .single();
 
   if (!error && data) {
+    const mapped = mapAdmissionRow(data as Record<string, unknown>, 0);
+    if (!mapped.referencePlaceholder) {
+      return {
+        ok: false,
+        error:
+          'Application record was saved without a generated reference code. Please apply the admissions reference_code database migration.',
+        schemaMissingHint: true,
+      };
+    }
     return {
       ok: true,
-      data: { application: mapAdmissionRow(data as Record<string, unknown>, 0) },
+      data: { application: mapped },
     };
   }
 
@@ -329,36 +446,11 @@ export async function insertSupabaseAdmission(
     (error?.message ?? '').toLowerCase().includes('permission denied');
 
   if (isSelectRlsError) {
-    const minimalRes = await rawSupabase.from('admissions').insert(payload);
-    if (!minimalRes.error) {
-      return {
-        ok: true,
-        data: {
-          application: {
-            id: '',
-            referencePlaceholder: '',
-            applicantName: input.studentName,
-            age: input.age,
-            isMinor: input.isMinor,
-            guardianName: input.guardianName,
-            contactPlaceholder: input.whatsappNumber || input.guardianPhone,
-            requestedProgram: input.requestedProgram,
-            experienceLevel: input.previousExperience,
-            submittedLabel: formatReadableDate(new Date().toISOString()),
-            status: 'Pending',
-            reviewerNotes: input.additionalMessage || '',
-            convertedToStudent: false,
-          },
-        },
-      };
-    }
-
-    const minimalMsg =
-      minimalRes.error.message || 'Unable to submit admission application to Supabase.';
     return {
       ok: false,
-      error: minimalMsg,
-      schemaMissingHint: isSchemaColumnOrTableError(minimalMsg),
+      error:
+        'Admissions submission requires the submit_public_admission database function so a persisted reference code is generated and returned.',
+      schemaMissingHint: true,
     };
   }
 
@@ -560,14 +652,113 @@ function formatSanitizedStudentWriteError(
     return `${baseMessage} [${metaParts.join(', ')}] — Note: .insert().select('*') executes INSERT ... RETURNING *, which requires both an admin INSERT policy and an admin SELECT policy on public.students.`;
   }
 
+  if (error?.code === '23503') {
+    return `Selected batch could not be verified in Supabase (foreign key constraint). Save or select a database-backed batch first, or choose "Unassigned (Assign Later)". [${metaParts.join(', ')}]`;
+  }
+
   return `${baseMessage} [${metaParts.join(', ')}]`;
 }
 
-export async function upsertSupabaseStudent(
-  student: Omit<AdminStudent, 'id' | 'joinedLabel'>,
+export async function upsertSupabaseBatch(
+  batch: Omit<AdminBatch, 'id' | 'isDatabaseBacked'>,
   existingId?: string,
-): Promise<RepositoryActionResult<AdminStudent>> {
-  const normalizedBatchId = normalizeNullableUuid(student.batchId);
+  options?: { isDatabaseBacked?: boolean },
+): Promise<RepositoryActionResult<AdminBatch>> {
+  const normalizedExistingId =
+    options?.isDatabaseBacked !== false ? normalizeNullableUuid(existingId) : null;
+  const operation: 'insert' | 'update' = normalizedExistingId ? 'update' : 'insert';
+
+  const authCheck = await verifyAdminSupabaseClient(operation);
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+    };
+  }
+
+  const { client } = authCheck.data;
+  const normalizedCoachId = normalizeNullableUuid(batch.coachId);
+  const normalizedStudentIds = (batch.assignedStudentIds ?? [])
+    .map((sid) => normalizeNullableUuid(sid))
+    .filter((sid): sid is string => sid !== null);
+
+  const basePayload = {
+    name: batch.name.trim(),
+    program_title: batch.programTitle.trim(),
+    coach_id: normalizedCoachId,
+    coach_name: batch.coachName.trim() || 'To Be Assigned',
+    capacity: Math.max(1, batch.capacity || 15),
+    assigned_student_ids: normalizedStudentIds,
+    timing_label: batch.timingPlaceholder.trim() || 'Schedule to be set',
+    status: batch.status,
+  };
+
+  let res =
+    operation === 'update' && normalizedExistingId
+      ? await client
+          .from('batches')
+          .update(basePayload)
+          .eq('id', normalizedExistingId)
+          .select('*')
+          .single()
+      : await client.from('batches').insert(basePayload).select('*').single();
+
+  if (res.error?.code === '23503' && normalizedCoachId !== null) {
+    const fallbackPayload = { ...basePayload, coach_id: null };
+    res =
+      operation === 'update' && normalizedExistingId
+        ? await client
+            .from('batches')
+            .update(fallbackPayload)
+            .eq('id', normalizedExistingId)
+            .select('*')
+            .single()
+        : await client.from('batches').insert(fallbackPayload).select('*').single();
+  }
+
+  if (res.error || !res.data) {
+    const msg = res.error?.message ?? 'Failed to save batch in Supabase.';
+    return {
+      ok: false,
+      error: `batches: ${msg}`,
+      schemaMissingHint: isSchemaColumnOrTableError(msg),
+    };
+  }
+
+  return { ok: true, data: mapBatchRow(res.data as Record<string, unknown>, 0) };
+}
+
+export async function deleteSupabaseBatch(id: string): Promise<RepositoryActionResult> {
+  const cleanId = normalizeNullableUuid(id);
+  if (!cleanId) {
+    return { ok: true };
+  }
+
+  const authCheck = await verifyAdminSupabaseClient('delete');
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+    };
+  }
+
+  const { error } = await authCheck.data.client.from('batches').delete().eq('id', cleanId);
+  if (error) {
+    return {
+      ok: false,
+      error: `batches: ${error.message}`,
+      schemaMissingHint: isSchemaColumnOrTableError(error.message),
+    };
+  }
+  return { ok: true };
+}
+
+export async function upsertSupabaseMatch(
+  match: Omit<AdminMatch, 'id'>,
+  existingId?: string,
+): Promise<RepositoryActionResult<AdminMatch> & { imageColumnMissing?: boolean }> {
   const normalizedExistingId = normalizeNullableUuid(existingId);
   const operation: 'insert' | 'update' = normalizedExistingId ? 'update' : 'insert';
 
@@ -581,9 +772,178 @@ export async function upsertSupabaseStudent(
   }
 
   const { client } = authCheck.data;
-  const normalizedBatchName = normalizedBatchId
-    ? student.batchName.trim() || 'Unassigned'
-    : 'Unassigned';
+  const corePayload = {
+    title: match.title,
+    match_type: match.matchType,
+    academy_team: match.academyTeam,
+    opponent_team: match.opponentTeam,
+    event_date: match.datePlaceholder,
+    location_label: match.locationPlaceholder,
+    status: match.status,
+    academy_score: match.academyScore,
+    opponent_score: match.opponentScore,
+    result_summary: match.resultSummary,
+  };
+
+  const fullPayload = {
+    ...corePayload,
+    image_url: match.imagePath?.trim() || null,
+    image_transform: match.imagePath?.trim()
+      ? (match.imageTransform ?? { fit: 'cover', posX: 50, posY: 50, scale: 1 })
+      : null,
+  };
+
+  let res =
+    operation === 'update' && normalizedExistingId
+      ? await client
+          .from('matches')
+          .update(fullPayload)
+          .eq('id', normalizedExistingId)
+          .select('*')
+          .single()
+      : await client.from('matches').insert(fullPayload).select('*').single();
+
+  if (res.error && isSchemaColumnOrTableError(res.error.message)) {
+    const errLower = res.error.message.toLowerCase();
+    const isImageColumnMissing =
+      errLower.includes('image_url') || errLower.includes('image_transform');
+    if (isImageColumnMissing) {
+      res =
+        operation === 'update' && normalizedExistingId
+          ? await client
+              .from('matches')
+              .update(corePayload)
+              .eq('id', normalizedExistingId)
+              .select('*')
+              .single()
+          : await client.from('matches').insert(corePayload).select('*').single();
+
+      if (!res.error && res.data) {
+        const mapped = mapMatchRow(res.data as Record<string, unknown>, 0);
+        return {
+          ok: true,
+          imageColumnMissing: true,
+          data: {
+            ...mapped,
+            imagePath: match.imagePath,
+            imageTransform: match.imageTransform,
+            published: match.published,
+          },
+        };
+      }
+    }
+  }
+
+  if (res.error || !res.data) {
+    const msg = res.error?.message ?? 'Failed to save match in Supabase.';
+    return {
+      ok: false,
+      error: msg,
+      schemaMissingHint: isSchemaColumnOrTableError(msg),
+    };
+  }
+
+  const mapped = mapMatchRow(res.data as Record<string, unknown>, 0);
+  return {
+    ok: true,
+    data: {
+      ...mapped,
+      published: match.published,
+    },
+  };
+}
+
+export async function deleteSupabaseMatch(id: string): Promise<RepositoryActionResult> {
+  const cleanId = normalizeNullableUuid(id);
+  if (!cleanId) {
+    return { ok: true };
+  }
+
+  const authCheck = await verifyAdminSupabaseClient('delete');
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+    };
+  }
+
+  const { error } = await authCheck.data.client.from('matches').delete().eq('id', cleanId);
+  if (error) {
+    return {
+      ok: false,
+      error: error.message,
+      schemaMissingHint: isSchemaColumnOrTableError(error.message),
+    };
+  }
+  return { ok: true };
+}
+
+export async function upsertSupabaseStudent(
+  student: Omit<AdminStudent, 'id' | 'joinedLabel'>,
+  existingId?: string,
+  options?: { batchIsDatabaseBacked?: boolean },
+): Promise<RepositoryActionResult<AdminStudent>> {
+  const hasExistingId = typeof existingId === 'string' && existingId.trim().length > 0;
+  const normalizedExistingId = normalizeNullableUuid(existingId);
+  if (hasExistingId && !normalizedExistingId) {
+    return { ok: false, error: 'Invalid student record ID (expected UUID).' };
+  }
+
+  const rawBatchId = typeof student.batchId === 'string' ? student.batchId.trim() : '';
+  const isNamedBatchSelected = rawBatchId.length > 0;
+  const normalizedBatchId = normalizeNullableUuid(rawBatchId);
+
+  if (isNamedBatchSelected && (!normalizedBatchId || options?.batchIsDatabaseBacked === false)) {
+    return {
+      ok: false,
+      error: `Cannot enroll student into "${student.batchName || rawBatchId}": this batch is local/unsaved data without a saved Supabase batch UUID. Save or select a database-backed batch in Batch Management first, or choose "Unassigned (Assign Later)".`,
+    };
+  }
+
+  const operation: 'insert' | 'update' = normalizedExistingId ? 'update' : 'insert';
+
+  const authCheck = await verifyAdminSupabaseClient(operation);
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+    };
+  }
+
+  const { client } = authCheck.data;
+
+  let resolvedBatchName =
+    rawBatchId.length === 0 ? 'Unassigned' : student.batchName.trim() || 'Unassigned';
+
+  if (normalizedBatchId !== null) {
+    const { data: dbBatch, error: batchLookupError } = await client
+      .from('batches')
+      .select('id, name')
+      .eq('id', normalizedBatchId)
+      .maybeSingle();
+
+    if (batchLookupError && isSchemaColumnOrTableError(batchLookupError.message)) {
+      return {
+        ok: false,
+        error:
+          'Cannot assign a named batch because public.batches is not available in Supabase yet. Save/create the public.batches table first, or choose "Unassigned (Assign Later)".',
+        schemaMissingHint: true,
+      };
+    }
+
+    if (!batchLookupError && !dbBatch) {
+      return {
+        ok: false,
+        error: `Cannot enroll student into "${resolvedBatchName}": no matching batch was found in Supabase (public.batches). Save or select a database-backed batch first, or choose "Unassigned (Assign Later)".`,
+      };
+    }
+
+    if (dbBatch && typeof dbBatch.name === 'string' && dbBatch.name.trim()) {
+      resolvedBatchName = dbBatch.name.trim();
+    }
+  }
 
   const payload = {
     full_name: student.fullName,
@@ -593,7 +953,7 @@ export async function upsertSupabaseStudent(
     guardian_name: student.guardianName,
     program: student.program,
     batch_id: normalizedBatchId,
-    batch_name: normalizedBatchName,
+    batch_name: resolvedBatchName,
     status: student.status,
     attendance_rate: student.attendanceRate,
     notes: student.notes,

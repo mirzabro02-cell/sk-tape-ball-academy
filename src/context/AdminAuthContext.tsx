@@ -9,8 +9,14 @@ import {
 
 const LOCAL_OPERATOR_KEY = 'sk_portal_operator_v1';
 const LOCAL_SESSION_KEY = 'sk_portal_session_v1';
+const DEFAULT_ADMIN_DISPLAY_NAME = 'Academy Administrator';
 const MAX_ATTEMPTS = 5;
 const LOCKOUT_MS = 60_000;
+
+function normalizeAdminDisplayName(raw: string | null | undefined): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  return trimmed || DEFAULT_ADMIN_DISPLAY_NAME;
+}
 
 interface StoredOperatorRecord {
   email: string;
@@ -50,6 +56,7 @@ export interface AdminAuthContextValue {
     displayName: string,
     password: string,
   ) => Promise<AdminAuthResult>;
+  updateAdminDisplayName: (displayName: string) => Promise<AdminAuthResult>;
   signOut: () => Promise<void>;
 }
 
@@ -169,7 +176,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
 
       return {
         email: email ?? 'admin',
-        displayName: (profile.full_name as string | undefined) || 'Academy Administrator',
+        displayName: normalizeAdminDisplayName(profile.full_name as string | null | undefined),
         authSource: 'supabase' as const,
       };
     }
@@ -306,7 +313,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       setLockoutUntil(null);
       setUser({
         email: data.user.email ?? normalizedEmail,
-        displayName: (profile.full_name as string | undefined) || 'Academy Administrator',
+        displayName: normalizeAdminDisplayName(profile.full_name as string | null | undefined),
         authSource: 'supabase',
       });
       return { ok: true };
@@ -410,6 +417,84 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     return { ok: true };
   }
 
+  async function updateAdminDisplayName(nextDisplayName: string): Promise<AdminAuthResult> {
+    const trimmed = nextDisplayName.trim();
+    const resolvedName = normalizeAdminDisplayName(trimmed);
+
+    if (isSupabaseConfigured && rawSupabase) {
+      const {
+        data: { user: authUser },
+        error: userError,
+      } = await rawSupabase.auth.getUser();
+
+      if (userError || !authUser) {
+        return {
+          ok: false,
+          error: 'Your administrator session has expired. Sign in again before saving your profile name.',
+        };
+      }
+
+      const { data: updatedProfile, error: updateError } = await rawSupabase
+        .from('profiles')
+        .update({ full_name: trimmed })
+        .eq('id', authUser.id)
+        .eq('role', 'admin')
+        .select('id, role, full_name')
+        .maybeSingle();
+
+      if (updateError) {
+        const isRlsError =
+          updateError.code === '42501' ||
+          updateError.message.toLowerCase().includes('row-level security') ||
+          updateError.message.toLowerCase().includes('permission denied');
+        return {
+          ok: false,
+          error: isRlsError
+            ? 'Permission denied updating public.profiles.full_name. Ensure an admin self-update RLS policy exists on public.profiles.'
+            : updateError.message,
+        };
+      }
+
+      if (!updatedProfile || updatedProfile.role !== 'admin') {
+        return {
+          ok: false,
+          error: 'Matching administrator profile row was not found in public.profiles.',
+        };
+      }
+
+      const persistedName = normalizeAdminDisplayName(
+        updatedProfile.full_name as string | null | undefined,
+      );
+      setUser((prev) =>
+        prev
+          ? { ...prev, displayName: persistedName }
+          : {
+              email: authUser.email ?? 'admin',
+              displayName: persistedName,
+              authSource: 'supabase',
+            },
+      );
+      return { ok: true };
+    }
+
+    const storedOp = readStoredOperator();
+    if (storedOp) {
+      window.localStorage.setItem(
+        LOCAL_OPERATOR_KEY,
+        JSON.stringify({ ...storedOp, displayName: resolvedName }),
+      );
+    }
+    const activeSess = readActiveLocalSession();
+    if (activeSess) {
+      window.sessionStorage.setItem(
+        LOCAL_SESSION_KEY,
+        JSON.stringify({ ...activeSess, displayName: resolvedName }),
+      );
+    }
+    setUser((prev) => (prev ? { ...prev, displayName: resolvedName } : prev));
+    return { ok: true };
+  }
+
   async function signOut() {
     if (isSupabaseConfigured && rawSupabase) {
       await rawSupabase.auth.signOut();
@@ -429,6 +514,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
         lockoutRemainingSec,
         signIn,
         registerLocalOperator,
+        updateAdminDisplayName,
         signOut,
       }}
     >

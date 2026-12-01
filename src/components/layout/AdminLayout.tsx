@@ -170,7 +170,7 @@ function AdminShellInner() {
   ];
 
   const unreadCount = liveNotifications.filter((n) => n.unread).length;
-  const displayName = user?.displayName || state.siteSettings.adminDisplayName || 'Administrator';
+  const displayName = user?.displayName?.trim() || 'Academy Administrator';
   const initials =
     displayName
       .split(/\s+/)

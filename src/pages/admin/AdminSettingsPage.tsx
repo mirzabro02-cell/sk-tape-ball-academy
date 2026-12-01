@@ -43,10 +43,11 @@ export function AdminSettingsPage() {
   useDocumentTitle('System Settings');
   const { showToast } = useAdminToast();
   const { state, updateSiteSettings } = useAcademyState();
-  const { isSupabaseMode, user } = useAdminAuth();
+  const { isSupabaseMode, user, updateAdminDisplayName } = useAdminAuth();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('academy');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [academyName, setAcademyName] = useState(state.siteSettings.academyName);
   const [tagline, setTagline] = useState(state.siteSettings.tagline);
@@ -100,13 +101,19 @@ export function AdminSettingsPage() {
   const [notifyFees, setNotifyFees] = useState(state.siteSettings.notifyFees);
 
   const [adminDisplayName, setAdminDisplayName] = useState(
-    state.siteSettings.adminDisplayName,
+    user?.displayName || state.siteSettings.adminDisplayName || 'Academy Administrator',
   );
   const [adminEmail, setAdminEmail] = useState(
     state.siteSettings.adminEmail || user?.email || '',
   );
 
-  function handleSaveSettings(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    if (user?.displayName) {
+      setAdminDisplayName(user.displayName);
+    }
+  }, [user?.displayName]);
+
+  async function handleSaveSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setValidationError(null);
 
@@ -155,6 +162,24 @@ export function AdminSettingsPage() {
       }
     }
 
+    const trimmedDisplayName = adminDisplayName.trim();
+    const resolvedDisplayName = trimmedDisplayName || 'Academy Administrator';
+
+    if (activeTab === 'profile') {
+      setIsSaving(true);
+      try {
+        const profileRes = await updateAdminDisplayName(trimmedDisplayName);
+        if (!profileRes.ok) {
+          setValidationError(
+            profileRes.error ?? 'Failed to save administrator profile name to public.profiles.',
+          );
+          return;
+        }
+      } finally {
+        setIsSaving(false);
+      }
+    }
+
     updateSiteSettings((prev) => ({
       ...prev,
       academyName: academyName.trim() || prev.academyName,
@@ -188,7 +213,7 @@ export function AdminSettingsPage() {
       seoDescription: seoDescription.trim(),
       notifyApplications,
       notifyFees,
-      adminDisplayName: adminDisplayName.trim() || 'Administrator',
+      adminDisplayName: resolvedDisplayName,
       adminEmail: adminEmail.trim(),
     }));
 
@@ -535,6 +560,8 @@ export function AdminSettingsPage() {
                   label="Display Name"
                   value={adminDisplayName}
                   onChange={(e) => setAdminDisplayName(e.target.value)}
+                  placeholder="Academy Administrator"
+                  helperText='Saved to your signed-in administrator profile (public.profiles.full_name). Leave blank to display "Academy Administrator".'
                 />
                 <Input
                   label="Contact Email"
@@ -584,9 +611,9 @@ export function AdminSettingsPage() {
             )}
 
             <div className="flex justify-end border-t border-[#E2E8F0] pt-4 dark:border-white/10">
-              <Button type="submit" variant="primary" size="sm">
+              <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
                 <Save className="h-4 w-4" aria-hidden="true" />
-                <span>Save Settings</span>
+                <span>{isSaving ? 'Saving...' : 'Save Settings'}</span>
               </Button>
             </div>
           </form>

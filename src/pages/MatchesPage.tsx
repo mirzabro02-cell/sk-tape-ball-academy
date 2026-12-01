@@ -19,6 +19,7 @@ import { cn } from '@/src/utils/cn';
 import { isVerifiedPublishedMatch, sanitizeVerifiedMatchField } from '@/src/utils/matches';
 import { sanitizeConfirmedText } from '@/src/utils/validation';
 import { PageContainer } from '@/src/components/layout/PageContainer';
+import { MatchImageFrame } from '@/src/components/matches/MatchImageFrame';
 import { Button } from '@/src/components/ui/Button';
 import { buildMediaTransformStyle } from '@/src/components/ui/MediaImage';
 
@@ -282,6 +283,14 @@ export function MatchesPage() {
                     className="group flex h-full flex-col justify-between gap-5 rounded-[18px] border border-[#E2E8F0] bg-white p-6 shadow-[var(--shadow-card)] transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-[#D5A83C]/75 hover:shadow-[var(--shadow-card-hover)] dark:border-[#D5A83C]/28 dark:bg-gradient-to-b dark:from-[#102342] dark:to-[#09172E] dark:hover:border-[#D5A83C]/75 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                   >
                     <div className="space-y-5">
+                      <MatchImageFrame
+                        src={match.imagePath}
+                        alt={match.title}
+                        transform={match.imageTransform}
+                        emptyLabel="No match image"
+                        className="aspect-[16/9] w-full rounded-[12px]"
+                      />
+
                       {/* Card Header: Unboxed Metadata & Title */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-[0.14em]">

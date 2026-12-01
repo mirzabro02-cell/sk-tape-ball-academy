@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 export interface BarDatum {
+  id?: string;
   label: string;
   value: number;
   secondaryValue?: number;
@@ -61,7 +62,7 @@ export function AdminBarChart({
 
           return (
             <div
-              key={item.label}
+              key={item.id ?? `${idx}-${item.label}`}
               onMouseEnter={() => setHoveredIdx(idx)}
               onMouseLeave={() => setHoveredIdx(null)}
               className="flex h-full flex-col items-center justify-end gap-2 group"
@@ -92,6 +93,7 @@ export function AdminBarChart({
 }
 
 export interface LineDatum {
+  id?: string;
   label: string;
   value: number;
 }
@@ -186,7 +188,7 @@ export function AdminLineChart({
 
           {points.map((pt, idx) => (
             <g
-              key={pt.label}
+              key={pt.id ?? `${idx}-${pt.label}`}
               onMouseEnter={() => setActiveIndex(idx)}
               onMouseLeave={() => setActiveIndex(null)}
               className="cursor-pointer"
@@ -228,12 +230,12 @@ export function AdminDonutBreakdown({
   return (
     <div className="@container space-y-3">
       <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#F5F7FA] border border-[#E2E8F0] dark:bg-[#07152C] dark:border-white/10">
-        {segments.map((seg) => {
+        {segments.map((seg, idx) => {
           const pct = (seg.count / total) * 100;
           if (pct <= 0) return null;
           return (
             <div
-              key={seg.label}
+              key={`${idx}-${seg.label}`}
               style={{ width: `${pct}%`, backgroundColor: seg.color }}
               title={`${seg.label}: ${seg.count}`}
             />
@@ -242,11 +244,11 @@ export function AdminDonutBreakdown({
       </div>
 
       <div className="grid grid-cols-1 gap-2 @[480px]:grid-cols-3">
-        {segments.map((seg) => {
+        {segments.map((seg, idx) => {
           const pct = Math.round((seg.count / total) * 100);
           return (
             <div
-              key={seg.label}
+              key={`${idx}-${seg.label}`}
               className="flex min-w-0 items-center justify-between gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA]/70 px-3 py-2 text-xs dark:border-white/10 dark:bg-[#162B4D]/70"
             >
               <span className="inline-flex min-w-0 items-center gap-2 font-medium text-[#07152C] dark:text-[#E2E8F0]">

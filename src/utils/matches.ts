@@ -1,5 +1,5 @@
 import type { AdminMatch } from '@/src/types/admin';
-import { sanitizeConfirmedText } from '@/src/utils/validation';
+import { sanitizeConfirmedText, sanitizeHttpsUrl } from '@/src/utils/validation';
 
 const UNCONFIRMED_PLACEHOLDER_VALUES = new Set([
   'tbd',
@@ -12,6 +12,23 @@ const UNCONFIRMED_PLACEHOLDER_VALUES = new Set([
   'none',
   '-',
 ]);
+
+export function sanitizeMatchImageSrc(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  return sanitizeHttpsUrl(trimmed);
+}
 
 export function sanitizeVerifiedMatchField(value: string | null | undefined): string {
   const cleaned = sanitizeConfirmedText(value);

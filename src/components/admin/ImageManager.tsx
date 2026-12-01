@@ -23,7 +23,7 @@ import {
   type ImageTransformConfig,
   type ManagedMediaValue,
 } from '@/src/types/media';
-import { sanitizeExternalUrl, validateImageFile } from '@/src/utils/validation';
+import { sanitizeExternalUrl, sanitizeHttpsUrl, validateImageFile } from '@/src/utils/validation';
 import { MediaImage } from '@/src/components/ui/MediaImage';
 import { cn } from '@/src/utils/cn';
 
@@ -43,6 +43,7 @@ export interface ImageManagerProps {
   allowRemove?: boolean;
   presetAssets?: ImageManagerPresetAsset[];
   storageFolder?: string;
+  httpsOnly?: boolean;
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -100,6 +101,7 @@ export function ImageManager({
   allowRemove = true,
   presetAssets,
   storageFolder = 'academy-media',
+  httpsOnly = false,
 }: ImageManagerProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -203,9 +205,13 @@ export function ImageManager({
   async function handleApplyUrl() {
     setStatusError(null);
     setStatusNote(null);
-    const cleanUrl = sanitizeExternalUrl(urlInput);
+    const cleanUrl = httpsOnly ? sanitizeHttpsUrl(urlInput) : sanitizeExternalUrl(urlInput);
     if (!cleanUrl) {
-      setStatusError('Please enter a valid http:// or https:// image URL.');
+      setStatusError(
+        httpsOnly
+          ? 'Please enter a valid https:// image URL.'
+          : 'Please enter a valid http:// or https:// image URL.',
+      );
       return;
     }
 
@@ -572,6 +578,12 @@ export function ImageManager({
               type="url"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleApplyUrl();
+                }
+              }}
               placeholder="https://example.com/photo.jpg"
               className="h-10 flex-1 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 text-xs text-[#07152C] placeholder:text-[#64748B]/70 focus:outline-none focus:ring-2 focus:ring-[#D5A52B]/60 dark:border-white/15 dark:bg-[#0F213B] dark:text-white dark:placeholder:text-[#8499B8]"
             />
