@@ -44,16 +44,17 @@ export function AdminFeesPage() {
   const [isSaving, setIsSaving] = useState(false);
 
   // Fee Package Form
+  const [editingPackage, setEditingPackage] = useState<AdminFeePackage | null>(null);
   const [pkgName, setPkgName] = useState('');
-  const [pkgScope, setPkgScope] = useState(state.programs[0]?.title ?? 'All Core Tracks');
-  const [pkgCycle, setPkgCycle] = useState('Monthly');
+  const [pkgScope, setPkgScope] = useState('');
+  const [pkgCycle, setPkgCycle] = useState('');
   const [pkgAmount, setPkgAmount] = useState('');
   const [pkgStatus, setPkgStatus] = useState<'Active' | 'Draft'>('Active');
   const [pkgError, setPkgError] = useState<string | null>(null);
 
   // New Invoice Record Form
   const [invStudentName, setInvStudentName] = useState('');
-  const [invProgram, setInvProgram] = useState(state.programs[0]?.title ?? 'Tape Ball Batting');
+  const [invProgram, setInvProgram] = useState(state.programs[0]?.title ?? '');
   const [invPackageName, setInvPackageName] = useState('');
   const [invAmount, setInvAmount] = useState('');
   const [invDueDate, setInvDueDate] = useState('');
@@ -61,6 +62,7 @@ export function AdminFeesPage() {
 
   // Edit Fee Record Form
   const [editingRecord, setEditingRecord] = useState<AdminFeeRecord | null>(null);
+  const [editInvoiceCode, setEditInvoiceCode] = useState('');
   const [editProgram, setEditProgram] = useState('');
   const [editPackageName, setEditPackageName] = useState('');
   const [editAmount, setEditAmount] = useState('');
@@ -73,7 +75,7 @@ export function AdminFeesPage() {
   // Payment Entry Form
   const [selectedRecordId, setSelectedRecordId] = useState('');
   const [amountNote, setAmountNote] = useState('');
-  const [methodNote, setMethodNote] = useState('Cash / Academy Desk');
+  const [methodNote, setMethodNote] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
   const [payError, setPayError] = useState<string | null>(null);
 
@@ -98,9 +100,35 @@ export function AdminFeesPage() {
     return titles;
   }, [state.programs, editProgram]);
 
+  function openCreatePackage() {
+    setEditingPackage(null);
+    setPkgName('');
+    setPkgScope(state.programs[0]?.title ?? '');
+    setPkgCycle('');
+    setPkgAmount('');
+    setPkgStatus('Active');
+    setPkgError(null);
+    setPackageModalOpen(true);
+  }
+
+  function openEditPackage(pkg: AdminFeePackage) {
+    setEditingPackage(pkg);
+    setPkgName(pkg.name === 'To be confirmed' ? '' : pkg.name);
+    setPkgScope(pkg.programScope);
+    setPkgCycle(pkg.billingCycle);
+    setPkgAmount(pkg.amountPlaceholder);
+    setPkgStatus(pkg.status);
+    setPkgError(null);
+    setPackageModalOpen(true);
+  }
+
   async function handleSavePackage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!pkgName.trim() || !pkgAmount.trim()) {
+    if (!pkgName.trim()) {
+      setPkgError('Package title is required.');
+      return;
+    }
+    if (!editingPackage && !pkgAmount.trim()) {
       setPkgError('Package title and fee amount are required.');
       return;
     }
@@ -111,23 +139,27 @@ export function AdminFeesPage() {
     setPkgError(null);
     setIsSaving(true);
     try {
-      const res = await saveFeePackage({
-        name: pkgName.trim(),
-        programScope: pkgScope.trim(),
-        billingCycle: pkgCycle.trim(),
-        amountPlaceholder: pkgAmount.trim(),
-        status: pkgStatus,
-      });
+      const res = await saveFeePackage(
+        {
+          name: pkgName.trim(),
+          programScope: pkgScope.trim(),
+          billingCycle: pkgCycle.trim(),
+          amountPlaceholder: pkgAmount.trim(),
+          status: pkgStatus,
+        },
+        editingPackage?.id,
+      );
       if (!res.ok || !res.data) {
         setPkgError(res.error ?? 'Failed to save fee package.');
         return;
       }
       showToast(
-        'Fee Package Created',
+        editingPackage ? 'Fee Package Updated' : 'Fee Package Created',
         res.localOnly
           ? `${res.data.name} saved locally (Local Preview Mode).`
           : `${res.data.name} saved to Supabase.`,
       );
+      setEditingPackage(null);
       setPkgName('');
       setPkgAmount('');
       setPackageModalOpen(false);
@@ -149,16 +181,22 @@ export function AdminFeesPage() {
     setInvError(null);
     setIsSaving(true);
     try {
-      const invoiceCode = `INV-${String(state.feeRecords.length + 1).padStart(4, '0')}`;
+      const nextNum =
+        state.feeRecords.reduce((maxNum, rec) => {
+          const match = /^INV-(\d+)$/i.exec(rec.invoiceCode.trim());
+          const n = match ? Number(match[1]) : 0;
+          return Number.isFinite(n) && n > maxNum ? n : maxNum;
+        }, state.feeRecords.length) + 1;
+      const invoiceCode = `INV-${String(nextNum).padStart(4, '0')}`;
       const res = await saveFeeRecord({
         invoiceCode,
         studentName: invStudentName.trim(),
-        program: invProgram,
-        packageName: invPackageName.trim() || 'Standard Enrollment',
+        program: invProgram.trim(),
+        packageName: invPackageName.trim(),
         amountPlaceholder: invAmount.trim(),
-        dueDateLabel: invDueDate.trim() || 'End of Month',
+        dueDateLabel: invDueDate.trim(),
         status: 'Pending',
-        lastPaymentNote: 'Awaiting payment.',
+        lastPaymentNote: '',
       });
       if (!res.ok || !res.data) {
         setInvError(res.error ?? 'Failed to create student invoice.');
@@ -182,6 +220,7 @@ export function AdminFeesPage() {
 
   function openEditRecord(rec: AdminFeeRecord) {
     setEditingRecord(rec);
+    setEditInvoiceCode(rec.invoiceCode);
     setEditProgram(rec.program);
     setEditPackageName(rec.packageName);
     setEditAmount(rec.amountPlaceholder);
@@ -197,14 +236,17 @@ export function AdminFeesPage() {
     setEditError(null);
     setIsSaving(true);
     try {
+      const nextInvoiceCode = editingRecord.invoiceCode.trim()
+        ? editingRecord.invoiceCode
+        : editInvoiceCode.trim();
       const res = await saveFeeRecord(
         {
-          invoiceCode: editingRecord.invoiceCode,
+          invoiceCode: nextInvoiceCode,
           studentName: editingRecord.studentName,
-          program: editProgram.trim() || editingRecord.program,
+          program: editProgram.trim(),
           packageName: editPackageName.trim(),
           amountPlaceholder: editAmount.trim(),
-          dueDateLabel: editDueDate.trim() || 'End of Month',
+          dueDateLabel: editDueDate.trim(),
           status: editStatus,
           lastPaymentNote: editLastPaymentNote.trim(),
         },
@@ -219,8 +261,8 @@ export function AdminFeesPage() {
       showToast(
         'Fee Record Updated',
         res.localOnly
-          ? `${editingRecord.invoiceCode} updated locally (Local Preview Mode).`
-          : `${editingRecord.invoiceCode} saved to Supabase.`,
+          ? `${nextInvoiceCode || editingRecord.studentName} updated locally (Local Preview Mode).`
+          : `${nextInvoiceCode || editingRecord.studentName} saved to Supabase.`,
       );
       setEditingRecord(null);
       return true;
@@ -233,12 +275,9 @@ export function AdminFeesPage() {
     event.preventDefault();
     if (!editingRecord) return;
 
-    if (!editPackageName.trim() || !editAmount.trim()) {
-      setEditError('Package label and fee amount are required.');
-      return;
-    }
     if (
       containsUnsafeHtml([
+        editInvoiceCode,
         editProgram,
         editPackageName,
         editAmount,
@@ -329,10 +368,7 @@ export function AdminFeesPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => {
-                setPkgError(null);
-                setPackageModalOpen(true);
-              }}
+              onClick={openCreatePackage}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Add Fee Package</span>
@@ -358,6 +394,7 @@ export function AdminFeesPage() {
                   setPayError(null);
                   setSelectedRecordId(state.feeRecords[0]?.id ?? '');
                   setAmountNote(state.feeRecords[0]?.amountPlaceholder ?? '');
+                  setMethodNote('');
                   setPaymentModalOpen(true);
                 }}
               >
@@ -429,13 +466,21 @@ export function AdminFeesPage() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className="min-w-0 break-words font-bold text-[#07152C] dark:text-white">
-                    {pkg.name}
+                    {pkg.name || 'To be confirmed'}
                   </p>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <AdminStatusBadge
                       label={pkg.status}
                       variant={pkg.status === 'Active' ? 'success' : 'neutral'}
                     />
+                    <button
+                      type="button"
+                      onClick={() => openEditPackage(pkg)}
+                      aria-label={`Edit ${pkg.name}`}
+                      className="text-[#64748B] hover:text-[#07152C] dark:text-[#A3B4CC] dark:hover:text-white cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => setDeletePkgTarget(pkg)}
@@ -446,12 +491,14 @@ export function AdminFeesPage() {
                     </button>
                   </div>
                 </div>
-                <p className="text-[#64748B] dark:text-[#A3B4CC]">{pkg.programScope}</p>
+                <p className="text-[#64748B] dark:text-[#A3B4CC]">
+                  {pkg.programScope || 'To be confirmed'}
+                </p>
                 <p className="font-semibold text-[#07152C] dark:text-[#E2E8F0]">
-                  {pkg.billingCycle}
+                  {pkg.billingCycle || 'To be confirmed'}
                 </p>
                 <p className="font-mono text-xs font-bold text-[#07152C] dark:text-[#D5A52B]">
-                  {pkg.amountPlaceholder}
+                  {pkg.amountPlaceholder || 'To be confirmed'}
                 </p>
               </div>
             ))}
@@ -506,24 +553,24 @@ export function AdminFeesPage() {
                     className="hover:bg-[#F5F7FA]/60 dark:hover:bg-[#162B4D]/60"
                   >
                     <td className="px-4 py-3 font-mono font-semibold text-[#07152C] dark:text-[#D5A52B] whitespace-nowrap">
-                      {rec.invoiceCode}
+                      {rec.invoiceCode || 'To be confirmed'}
                     </td>
                     <td className="px-4 py-3">
-                      <p className="font-bold text-[#07152C] dark:text-white">{rec.studentName}</p>
+                      <p className="font-bold text-[#07152C] dark:text-white">
+                        {rec.studentName || 'To be confirmed'}
+                      </p>
                       <p className="text-[11px] text-[#64748B] dark:text-[#A3B4CC]">
-                        {rec.program}
+                        {rec.program || 'To be confirmed'}
                       </p>
                     </td>
                     <td className="px-4 py-3 text-[#64748B] dark:text-[#A3B4CC]">
-                      <p>{rec.packageName}</p>
-                      {rec.dueDateLabel && (
-                        <p className="text-[11px] text-[#64748B]/85 dark:text-[#8499B8]">
-                          Due: {rec.dueDateLabel}
-                        </p>
-                      )}
+                      <p>{rec.packageName || 'To be confirmed'}</p>
+                      <p className="text-[11px] text-[#64748B]/85 dark:text-[#8499B8]">
+                        Due: {rec.dueDateLabel || 'To be confirmed'}
+                      </p>
                     </td>
                     <td className="px-4 py-3 font-mono text-[11px] text-[#07152C] dark:text-white">
-                      {rec.amountPlaceholder}
+                      {rec.amountPlaceholder || 'To be confirmed'}
                     </td>
                     <td className="px-4 py-3">
                       <AdminStatusBadge label={rec.status} variant={FEE_BADGE[rec.status]} />
@@ -534,7 +581,7 @@ export function AdminFeesPage() {
                         variant="outline"
                         size="sm"
                         onClick={() => openEditRecord(rec)}
-                        aria-label={`Edit invoice ${rec.invoiceCode}`}
+                        aria-label={`Edit invoice ${rec.invoiceCode || rec.studentName}`}
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Edit</span>
@@ -562,18 +609,19 @@ export function AdminFeesPage() {
               >
                 <div>
                   <p className="font-bold text-[#07152C] dark:text-white">
-                    {item.invoiceCode} · {item.studentName}
+                    {item.invoiceCode || 'To be confirmed'} · {item.studentName || 'To be confirmed'}
                   </p>
                   <p className="text-[#64748B] dark:text-[#A3B4CC]">
-                    {item.methodPlaceholder} — {item.notes}
+                    {item.methodPlaceholder || 'To be confirmed'}
+                    {item.notes ? ` — ${item.notes}` : ''}
                   </p>
                 </div>
                 <div className="text-right">
                   <p className="font-mono font-semibold text-[#07152C] dark:text-[#D5A52B]">
-                    {item.amountPlaceholder}
+                    {item.amountPlaceholder || 'To be confirmed'}
                   </p>
                   <p className="text-[11px] text-[#64748B] dark:text-[#A3B4CC]">
-                    {item.recordedLabel}
+                    {item.recordedLabel || 'To be confirmed'}
                   </p>
                 </div>
               </div>
@@ -585,8 +633,11 @@ export function AdminFeesPage() {
       {/* Modals */}
       <AdminModal
         open={packageModalOpen}
-        onClose={() => setPackageModalOpen(false)}
-        title="Add Fee Package"
+        onClose={() => {
+          setPackageModalOpen(false);
+          setEditingPackage(null);
+        }}
+        title={editingPackage ? 'Edit Fee Package' : 'Add Fee Package'}
         maxWidth="md"
       >
         <form onSubmit={(e) => void handleSavePackage(e)} className="space-y-4">
@@ -594,29 +645,28 @@ export function AdminFeesPage() {
             label="Package Title"
             value={pkgName}
             onChange={(e) => setPkgName(e.target.value)}
-            placeholder="e.g. Monthly Foundation Training"
+            placeholder="To be confirmed"
             required
           />
           <Input
             label="Included Track / Scope"
             value={pkgScope}
             onChange={(e) => setPkgScope(e.target.value)}
-            required
+            placeholder="To be confirmed"
           />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               label="Billing Cycle"
               value={pkgCycle}
               onChange={(e) => setPkgCycle(e.target.value)}
-              placeholder="e.g. Monthly"
-              required
+              placeholder="To be confirmed"
             />
             <Input
               label="Fee Amount"
               value={pkgAmount}
               onChange={(e) => setPkgAmount(e.target.value)}
-              placeholder="e.g. PKR 5,000 / month"
-              required
+              placeholder="To be confirmed"
+              required={!editingPackage}
             />
           </div>
           <Select
@@ -634,7 +684,15 @@ export function AdminFeesPage() {
             </p>
           )}
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
-            <Button type="button" variant="outline" size="sm" onClick={() => setPackageModalOpen(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setPackageModalOpen(false);
+                setEditingPackage(null);
+              }}
+            >
               Cancel
             </Button>
             <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
@@ -661,14 +719,17 @@ export function AdminFeesPage() {
             label="Program Track"
             value={invProgram}
             onChange={(e) => setInvProgram(e.target.value)}
-            options={state.programs.map((p) => ({ value: p.title, label: p.title }))}
+            options={[
+              { value: '', label: 'To be confirmed' },
+              ...state.programs.map((p) => ({ value: p.title, label: p.title })),
+            ]}
           />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               label="Package Label"
               value={invPackageName}
               onChange={(e) => setInvPackageName(e.target.value)}
-              placeholder="e.g. Monthly Training"
+              placeholder="To be confirmed"
             />
             <Input
               label="Amount"
@@ -682,7 +743,7 @@ export function AdminFeesPage() {
             label="Due Date"
             value={invDueDate}
             onChange={(e) => setInvDueDate(e.target.value)}
-            placeholder="e.g. 05 Dec 2026"
+            placeholder="To be confirmed"
           />
           {invError && (
             <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
@@ -708,19 +769,27 @@ export function AdminFeesPage() {
           }
         }}
         title={
-          editingRecord ? `Edit Fee Record — ${editingRecord.invoiceCode}` : 'Edit Fee Record'
+          editingRecord
+            ? `Edit Fee Record — ${editingRecord.invoiceCode || editingRecord.studentName}`
+            : 'Edit Fee Record'
         }
-        subtitle="Invoice code and student name stay fixed to preserve billing traceability."
+        subtitle="Existing invoice codes and student names stay fixed to preserve billing traceability."
         maxWidth="md"
       >
         {editingRecord && (
           <form onSubmit={(e) => void handleEditSubmit(e)} className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input
-                label="Invoice Code (Read-Only)"
-                value={editingRecord.invoiceCode}
-                disabled
-                readOnly
+                label={
+                  editingRecord.invoiceCode.trim()
+                    ? 'Invoice Code (Read-Only)'
+                    : 'Invoice Code'
+                }
+                value={editingRecord.invoiceCode.trim() ? editingRecord.invoiceCode : editInvoiceCode}
+                onChange={(e) => setEditInvoiceCode(e.target.value)}
+                placeholder="To be confirmed"
+                disabled={Boolean(editingRecord.invoiceCode.trim())}
+                readOnly={Boolean(editingRecord.invoiceCode.trim())}
               />
               <Input
                 label="Student Full Name (Read-Only)"
@@ -735,13 +804,17 @@ export function AdminFeesPage() {
                 label="Program Track"
                 value={editProgram}
                 onChange={(e) => setEditProgram(e.target.value)}
-                options={editProgramOptions.map((title) => ({ value: title, label: title }))}
+                options={[
+                  { value: '', label: 'To be confirmed' },
+                  ...editProgramOptions.map((title) => ({ value: title, label: title })),
+                ]}
               />
             ) : (
               <Input
                 label="Program Track"
                 value={editProgram}
                 onChange={(e) => setEditProgram(e.target.value)}
+                placeholder="To be confirmed"
               />
             )}
 
@@ -750,13 +823,13 @@ export function AdminFeesPage() {
                 label="Package Label"
                 value={editPackageName}
                 onChange={(e) => setEditPackageName(e.target.value)}
-                required
+                placeholder="To be confirmed"
               />
               <Input
                 label="Fee Amount"
                 value={editAmount}
                 onChange={(e) => setEditAmount(e.target.value)}
-                required
+                placeholder="To be confirmed"
               />
             </div>
 
@@ -775,7 +848,7 @@ export function AdminFeesPage() {
                 label="Due Date"
                 value={editDueDate}
                 onChange={(e) => setEditDueDate(e.target.value)}
-                placeholder="e.g. 05 Dec 2026"
+                placeholder="To be confirmed"
               />
             </div>
 
@@ -783,6 +856,7 @@ export function AdminFeesPage() {
               label="Payment / Billing Note"
               value={editLastPaymentNote}
               onChange={(e) => setEditLastPaymentNote(e.target.value)}
+              placeholder="To be confirmed"
               rows={2}
             />
 
@@ -829,25 +903,28 @@ export function AdminFeesPage() {
             onChange={(e) => setSelectedRecordId(e.target.value)}
             options={state.feeRecords.map((r) => ({
               value: r.id,
-              label: `${r.invoiceCode} — ${r.studentName} (${r.status})`,
+              label: `${r.invoiceCode || 'To be confirmed'} — ${r.studentName} (${r.status})`,
             }))}
           />
           <Input
             label="Amount Received"
             value={amountNote}
             onChange={(e) => setAmountNote(e.target.value)}
+            placeholder="To be confirmed"
             required
           />
           <Input
             label="Payment Method"
             value={methodNote}
             onChange={(e) => setMethodNote(e.target.value)}
+            placeholder="To be confirmed"
             required
           />
           <Textarea
             label="Receipt / Notes"
             value={paymentNotes}
             onChange={(e) => setPaymentNotes(e.target.value)}
+            placeholder="Optional receipt notes"
           />
           {payError && (
             <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">

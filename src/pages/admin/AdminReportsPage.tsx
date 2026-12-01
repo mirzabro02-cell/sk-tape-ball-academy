@@ -66,10 +66,10 @@ export function AdminReportsPage() {
       downloadCsv('sk-academy-fees.csv', [
         ['Invoice', 'Student', 'Package', 'Amount', 'Status'],
         ...state.feeRecords.map((f) => [
-          f.invoiceCode,
-          f.studentName,
-          f.packageName,
-          f.amountPlaceholder,
+          f.invoiceCode || 'To be confirmed',
+          f.studentName || 'To be confirmed',
+          f.packageName || 'To be confirmed',
+          f.amountPlaceholder || 'To be confirmed',
           f.status,
         ]),
       ]);

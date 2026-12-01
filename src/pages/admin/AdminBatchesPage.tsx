@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
-import { isValidUuid } from '@/src/services/supabaseAcademyService';
+import { formatBatchTimeRange, isValidUuid } from '@/src/services/supabaseAcademyService';
 import type { AdminBatch, BatchStatus } from '@/src/types/admin';
 import { containsUnsafeHtml } from '@/src/utils/validation';
 import {
@@ -38,17 +38,63 @@ export function AdminBatchesPage() {
   const [deleteTarget, setDeleteTarget] = useState<AdminBatch | null>(null);
 
   const defaultProgram = state.programs[0]?.title ?? 'Tape Ball Batting';
-  const defaultCoachId = state.coaches[0]?.id ?? '';
 
   const [name, setName] = useState('');
+  const [programId, setProgramId] = useState('');
   const [programTitle, setProgramTitle] = useState(defaultProgram);
-  const [coachId, setCoachId] = useState(defaultCoachId);
+  const [coachSelection, setCoachSelection] = useState('');
   const [capacity, setCapacity] = useState('15');
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
   const [timingPlaceholder, setTimingPlaceholder] = useState('');
   const [status, setStatus] = useState<BatchStatus>('Open');
   const [formError, setFormError] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  const programOptions = useMemo(() => {
+    const titles = state.programs.map((p) => p.title);
+    if (programTitle && !titles.includes(programTitle)) {
+      return [programTitle, ...titles];
+    }
+    return titles.length > 0 ? titles : ['General Training'];
+  }, [state.programs, programTitle]);
+
+  const coachOptions = useMemo(() => {
+    const options: { value: string; label: string }[] = [{ value: '', label: 'To Be Assigned' }];
+    const seenValues = new Set<string>(['']);
+
+    for (const c of state.coaches) {
+      const value = isValidUuid(c.id) ? c.id : `name:${c.fullName}`;
+      if (!seenValues.has(value)) {
+        seenValues.add(value);
+        options.push({ value, label: c.fullName });
+      }
+    }
+
+    if (editing?.coachId && isValidUuid(editing.coachId) && !seenValues.has(editing.coachId)) {
+      seenValues.add(editing.coachId);
+      options.push({
+        value: editing.coachId,
+        label:
+          editing.coachName && editing.coachName !== 'To Be Assigned'
+            ? editing.coachName
+            : 'Assigned Coach (Saved)',
+      });
+    } else if (
+      editing?.coachName &&
+      editing.coachName !== 'To Be Assigned' &&
+      !state.coaches.some((c) => c.fullName === editing.coachName)
+    ) {
+      const nameVal = `name:${editing.coachName}`;
+      if (!seenValues.has(nameVal)) {
+        seenValues.add(nameVal);
+        options.push({ value: nameVal, label: editing.coachName });
+      }
+    }
+
+    return options;
+  }, [state.coaches, editing]);
 
   function isLocalOnlyBatch(batch: AdminBatch): boolean {
     return isBackendConnected && (!isValidUuid(batch.id) || batch.isDatabaseBacked === false);
@@ -58,12 +104,35 @@ export function AdminBatchesPage() {
     return state.students.filter((s) => s.batchId === batchId).map((s) => s.id);
   }
 
+  function resolveCoachSelectionFromBatch(batch: AdminBatch): string {
+    if (batch.coachId && isValidUuid(batch.coachId)) {
+      return batch.coachId;
+    }
+    if (batch.coachName && batch.coachName !== 'To Be Assigned') {
+      const byName = state.coaches.find((c) => c.fullName === batch.coachName);
+      if (byName && isValidUuid(byName.id)) return byName.id;
+      return `name:${batch.coachName}`;
+    }
+    return '';
+  }
+
   function openCreate() {
+    const firstProgram = state.programs[0];
+    const firstCoach = state.coaches[0];
     setEditing(null);
     setName('');
-    setProgramTitle(defaultProgram);
-    setCoachId(defaultCoachId);
+    setProgramId(firstProgram && isValidUuid(firstProgram.id) ? firstProgram.id : '');
+    setProgramTitle(firstProgram?.title ?? defaultProgram);
+    setCoachSelection(
+      firstCoach
+        ? isValidUuid(firstCoach.id)
+          ? firstCoach.id
+          : `name:${firstCoach.fullName}`
+        : '',
+    );
     setCapacity('15');
+    setStartTime('');
+    setEndTime('');
     setTimingPlaceholder('');
     setStatus('Open');
     setFormError(null);
@@ -73,13 +142,28 @@ export function AdminBatchesPage() {
   function openEdit(batch: AdminBatch) {
     setEditing(batch);
     setName(batch.name);
-    setProgramTitle(batch.programTitle);
-    setCoachId(batch.coachId);
+    setProgramId(batch.programId && isValidUuid(batch.programId) ? batch.programId : '');
+    setProgramTitle(batch.programTitle || defaultProgram);
+    setCoachSelection(resolveCoachSelectionFromBatch(batch));
     setCapacity(String(batch.capacity));
-    setTimingPlaceholder(batch.timingPlaceholder);
+    setStartTime(batch.startTime ?? '');
+    setEndTime(batch.endTime ?? '');
+    setTimingPlaceholder(batch.timingPlaceholder === 'Schedule to be set' ? '' : batch.timingPlaceholder);
     setStatus(batch.status);
     setFormError(null);
     setFormOpen(true);
+  }
+
+  function handleProgramTitleChange(nextTitle: string) {
+    setProgramTitle(nextTitle);
+    const matched = state.programs.find((p) => p.title === nextTitle);
+    if (matched && isValidUuid(matched.id)) {
+      setProgramId(matched.id);
+    } else if (editing && nextTitle === editing.programTitle && isValidUuid(editing.programId)) {
+      setProgramId(editing.programId!);
+    } else {
+      setProgramId('');
+    }
   }
 
   async function handleSaveBatch(event: FormEvent<HTMLFormElement>) {
@@ -88,26 +172,44 @@ export function AdminBatchesPage() {
       setFormError('Batch name is required.');
       return;
     }
-    if (containsUnsafeHtml([name, timingPlaceholder])) {
+    if (containsUnsafeHtml([name, timingPlaceholder, programTitle])) {
       setFormError('HTML tags (< or >) are not permitted.');
       return;
     }
     setFormError(null);
     const trimmedName = name.trim();
-    const coach = state.coaches.find((c) => c.id === coachId);
+    const resolvedCoachId = isValidUuid(coachSelection) ? coachSelection : '';
+    const matchedCoach = resolvedCoachId
+      ? state.coaches.find((c) => c.id === resolvedCoachId)
+      : undefined;
+    const resolvedCoachName = coachSelection.startsWith('name:')
+      ? coachSelection.slice(5)
+      : matchedCoach?.fullName ??
+        (resolvedCoachId && editing?.coachId === resolvedCoachId
+          ? editing.coachName
+          : 'To Be Assigned');
+
+    const resolvedProgramId = isValidUuid(programId) ? programId : '';
     const parsedCap = Math.max(1, Number(capacity) || 12);
+    const computedRange = formatBatchTimeRange(startTime, endTime);
+    const resolvedTimingLabel =
+      timingPlaceholder.trim() || computedRange || 'Schedule to be set';
 
     setIsSaving(true);
     try {
       const payload: Omit<AdminBatch, 'id' | 'isDatabaseBacked'> = {
         name: trimmedName,
-        programTitle,
-        coachId,
-        coachName: coach?.fullName ?? 'To Be Assigned',
+        programId: resolvedProgramId,
+        programTitle: programTitle.trim() || 'General Training',
+        coachId: resolvedCoachId,
+        coachName: resolvedCoachName || 'To Be Assigned',
         capacity: parsedCap,
         assignedStudentIds: editing?.assignedStudentIds ?? [],
-        timingPlaceholder: timingPlaceholder.trim() || 'Schedule to be set',
+        startTime: startTime.trim(),
+        endTime: endTime.trim(),
+        timingPlaceholder: resolvedTimingLabel,
         status,
+        isActive: status !== 'Archived',
       };
       const res = await saveBatch(payload, editing?.id);
       if (!res.ok) {
@@ -223,13 +325,17 @@ export function AdminBatchesPage() {
         const statusRes = await saveBatch(
           {
             name: assigningBatch.name,
+            programId: assigningBatch.programId,
             programTitle: assigningBatch.programTitle,
             coachId: assigningBatch.coachId,
             coachName: assigningBatch.coachName,
             capacity: assigningBatch.capacity,
             assignedStudentIds: selectedStudentIds,
+            startTime: assigningBatch.startTime,
+            endTime: assigningBatch.endTime,
             timingPlaceholder: assigningBatch.timingPlaceholder,
             status: nextStatus,
+            isActive: nextStatus !== 'Archived',
           },
           assigningBatch.id,
         );
@@ -396,17 +502,14 @@ export function AdminBatchesPage() {
             <Select
               label="Program Track"
               value={programTitle}
-              onChange={(e) => setProgramTitle(e.target.value)}
-              options={state.programs.map((p) => ({ value: p.title, label: p.title }))}
+              onChange={(e) => handleProgramTitleChange(e.target.value)}
+              options={programOptions.map((title) => ({ value: title, label: title }))}
             />
             <Select
               label="Assigned Coach"
-              value={coachId}
-              onChange={(e) => setCoachId(e.target.value)}
-              options={[
-                { value: '', label: 'To Be Assigned' },
-                ...state.coaches.map((c) => ({ value: c.id, label: c.fullName })),
-              ]}
+              value={coachSelection}
+              onChange={(e) => setCoachSelection(e.target.value)}
+              options={coachOptions}
             />
             <Input
               label="Max Capacity"
@@ -427,9 +530,21 @@ export function AdminBatchesPage() {
                 { value: 'Archived', label: 'Archived' },
               ]}
             />
+            <Input
+              label="Start Time (Optional)"
+              type="time"
+              value={startTime}
+              onChange={(e) => setStartTime(e.target.value)}
+            />
+            <Input
+              label="End Time (Optional)"
+              type="time"
+              value={endTime}
+              onChange={(e) => setEndTime(e.target.value)}
+            />
           </div>
           <Input
-            label="Training Timing"
+            label="Session Timing / Days Label"
             value={timingPlaceholder}
             onChange={(e) => setTimingPlaceholder(e.target.value)}
             placeholder="e.g. Mon, Wed, Fri · 6:00 PM – 8:00 PM"

@@ -12,7 +12,6 @@ import type {
   AdminPaymentHistoryItem,
   AdminStudent,
   AdmissionDecisionStatus,
-  BatchStatus,
   FeePaymentStatus,
   MatchRecordStatus,
   StudentStatus,
@@ -137,42 +136,116 @@ function normalizeNullableUuid(value: string | null | undefined): string | null 
   return UUID_REGEX.test(trimmed) ? trimmed : null;
 }
 
+function normalizeTimeForDb(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(trimmed);
+  if (!match) return null;
+  return `${match[1]}:${match[2]}:${match[3] ?? '00'}`;
+}
+
+function toTimeInputValue(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  const match = /^([01]\d|2[0-3]):([0-5]\d)/.exec(trimmed);
+  return match ? `${match[1]}:${match[2]}` : '';
+}
+
+function formatReadableTime(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return hhmm;
+  const period = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${hour12}:${String(m).padStart(2, '0')} ${period}`;
+}
+
+export function formatBatchTimeRange(
+  startTime: string | null | undefined,
+  endTime: string | null | undefined,
+): string {
+  const start = toTimeInputValue(startTime);
+  const end = toTimeInputValue(endTime);
+  if (start && end) {
+    return `${formatReadableTime(start)} – ${formatReadableTime(end)}`;
+  }
+  if (start) return `Starts ${formatReadableTime(start)}`;
+  if (end) return `Ends ${formatReadableTime(end)}`;
+  return '';
+}
+
 function mapBatchRow(row: Record<string, unknown>, index: number): AdminBatch {
   const rawId = typeof row.id === 'string' ? row.id.trim() : '';
-  const validStatuses: BatchStatus[] = ['Open', 'Full', 'Upcoming', 'Archived'];
-  const rawStatus = String(row.status ?? 'Open');
-  const status: BatchStatus = validStatuses.includes(rawStatus as BatchStatus)
-    ? (rawStatus as BatchStatus)
-    : 'Open';
+  const isActive = typeof row.is_active === 'boolean' ? row.is_active : true;
+  const startTime = toTimeInputValue(row.start_time);
+  const endTime = toTimeInputValue(row.end_time);
+  const formattedRange = formatBatchTimeRange(startTime, endTime);
+
+  const batchName =
+    typeof row.batch_name === 'string' && row.batch_name.trim().length > 0
+      ? row.batch_name.trim()
+      : typeof row.name === 'string' && row.name.trim().length > 0
+        ? row.name.trim()
+        : 'Unnamed Batch';
 
   return {
     id: rawId || `batch-row-${index}`,
-    name: String(row.name ?? 'Unnamed Batch'),
-    programTitle: String(row.program_title ?? row.program ?? 'General Training'),
+    name: batchName,
+    programId: normalizeNullableUuid(typeof row.program_id === 'string' ? row.program_id : null) ?? '',
+    programTitle: '',
     coachId: normalizeNullableUuid(typeof row.coach_id === 'string' ? row.coach_id : null) ?? '',
-    coachName:
-      typeof row.coach_name === 'string' && row.coach_name.trim().length > 0
-        ? row.coach_name
-        : 'To Be Assigned',
+    coachName: '',
     capacity:
       typeof row.capacity === 'number' && Number.isFinite(row.capacity)
         ? Math.max(1, row.capacity)
         : 15,
     assignedStudentIds: [],
-    timingPlaceholder: String(row.timing_label ?? row.timing_placeholder ?? 'Schedule to be set'),
-    status,
+    startTime,
+    endTime,
+    timingPlaceholder: formattedRange || 'Schedule to be set',
+    status: isActive ? 'Open' : 'Archived',
+    isActive,
     isDatabaseBacked: UUID_REGEX.test(rawId),
   };
 }
 
+function formatOptionalDate(iso: unknown): string {
+  if (typeof iso !== 'string' || !iso.trim()) return '';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return parsed.toLocaleDateString('en-PK', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 function mapFeePackageRow(row: Record<string, unknown>, index: number): AdminFeePackage {
   const rawStatus = String(row.status ?? 'Draft');
+  const rawName = typeof row.name === 'string' ? row.name.trim() : '';
   return {
     id: String(row.id ?? `pkg-${index}`),
-    name: String(row.name ?? 'Fee Package'),
-    programScope: String(row.program_scope ?? row.programScope ?? 'All Core Tracks'),
-    billingCycle: String(row.billing_cycle ?? row.billingCycle ?? 'Monthly'),
-    amountPlaceholder: String(row.amount_label ?? row.amount_placeholder ?? ''),
+    name: rawName || 'To be confirmed',
+    programScope:
+      typeof row.program_scope === 'string'
+        ? row.program_scope
+        : typeof row.programScope === 'string'
+          ? row.programScope
+          : '',
+    billingCycle:
+      typeof row.billing_cycle === 'string'
+        ? row.billing_cycle
+        : typeof row.billingCycle === 'string'
+          ? row.billingCycle
+          : '',
+    amountPlaceholder:
+      typeof row.amount_label === 'string'
+        ? row.amount_label
+        : typeof row.amount_placeholder === 'string'
+          ? row.amount_placeholder
+          : '',
     status: rawStatus === 'Active' ? 'Active' : 'Draft',
   };
 }
@@ -183,29 +256,36 @@ function mapFeeRecordRow(row: Record<string, unknown>, index: number): AdminFeeR
   const status: FeePaymentStatus = validStatuses.includes(rawStatus as FeePaymentStatus)
     ? (rawStatus as FeePaymentStatus)
     : 'Pending';
+  const rawStudentName = typeof row.student_name === 'string' ? row.student_name.trim() : '';
 
   return {
     id: String(row.id ?? `fee-${index}`),
-    invoiceCode: String(row.invoice_code ?? `INV-${String(index + 1).padStart(4, '0')}`),
-    studentName: String(row.student_name ?? 'Student'),
-    program: String(row.program ?? 'General Training'),
-    packageName: String(row.package_name ?? 'Standard Enrollment'),
-    amountPlaceholder: String(row.amount_label ?? row.amount_placeholder ?? ''),
-    dueDateLabel: String(row.due_date_label ?? 'End of Month'),
+    invoiceCode: typeof row.invoice_code === 'string' ? row.invoice_code : '',
+    studentName: rawStudentName || 'To be confirmed',
+    program: typeof row.program === 'string' ? row.program : '',
+    packageName: typeof row.package_name === 'string' ? row.package_name : '',
+    amountPlaceholder:
+      typeof row.amount_label === 'string'
+        ? row.amount_label
+        : typeof row.amount_placeholder === 'string'
+          ? row.amount_placeholder
+          : '',
+    dueDateLabel: typeof row.due_date_label === 'string' ? row.due_date_label : '',
     status,
-    lastPaymentNote: String(row.last_payment_note ?? ''),
+    lastPaymentNote: typeof row.last_payment_note === 'string' ? row.last_payment_note : '',
   };
 }
 
 function mapPaymentRow(row: Record<string, unknown>, index: number): AdminPaymentHistoryItem {
+  const rawStudentName = typeof row.student_name === 'string' ? row.student_name.trim() : '';
   return {
     id: String(row.id ?? `pay-${index}`),
-    invoiceCode: String(row.invoice_code ?? ''),
-    studentName: String(row.student_name ?? ''),
-    amountPlaceholder: String(row.amount_label ?? ''),
-    methodPlaceholder: String(row.method_label ?? 'Cash / Academy Desk'),
-    recordedLabel: formatReadableDate(row.recorded_at ?? row.created_at),
-    notes: String(row.notes ?? ''),
+    invoiceCode: typeof row.invoice_code === 'string' ? row.invoice_code : '',
+    studentName: rawStudentName || 'To be confirmed',
+    amountPlaceholder: typeof row.amount_label === 'string' ? row.amount_label : '',
+    methodPlaceholder: typeof row.method_label === 'string' ? row.method_label : '',
+    recordedLabel: formatOptionalDate(row.recorded_at),
+    notes: typeof row.notes === 'string' ? row.notes : '',
   };
 }
 
@@ -361,7 +441,10 @@ export async function fetchCoreSupabaseData(): Promise<
       rawSupabase.from('matches').select('*').order('created_at', { ascending: false }),
       rawSupabase.from('fee_packages').select('*').order('created_at', { ascending: false }),
       rawSupabase.from('fee_records').select('*').order('created_at', { ascending: false }),
-      rawSupabase.from('payments').select('*').order('recorded_at', { ascending: false }),
+      rawSupabase
+        .from('payments')
+        .select('*')
+        .order('recorded_at', { ascending: false, nullsFirst: false }),
     ]);
 
   const errors: string[] = [];
@@ -773,40 +856,32 @@ export async function upsertSupabaseBatch(
   }
 
   const { client } = authCheck.data;
+  const normalizedProgramId = normalizeNullableUuid(batch.programId);
   const normalizedCoachId = normalizeNullableUuid(batch.coachId);
+  const startTime = normalizeTimeForDb(batch.startTime);
+  const endTime = normalizeTimeForDb(batch.endTime);
+  const isActive =
+    typeof batch.isActive === 'boolean' ? batch.isActive : batch.status !== 'Archived';
 
-  const basePayload = {
-    name: batch.name.trim(),
-    program_title: batch.programTitle.trim(),
+  const payload = {
+    batch_name: batch.name.trim(),
+    program_id: normalizedProgramId,
     coach_id: normalizedCoachId,
-    coach_name: batch.coachName.trim() || 'To Be Assigned',
+    start_time: startTime,
+    end_time: endTime,
     capacity: Math.max(1, batch.capacity || 15),
-    timing_label: batch.timingPlaceholder.trim() || 'Schedule to be set',
-    status: batch.status,
+    is_active: isActive,
   };
 
-  let res =
+  const res =
     operation === 'update' && normalizedExistingId
       ? await client
           .from('batches')
-          .update(basePayload)
+          .update(payload)
           .eq('id', normalizedExistingId)
           .select('*')
           .single()
-      : await client.from('batches').insert(basePayload).select('*').single();
-
-  if (res.error?.code === '23503' && normalizedCoachId !== null) {
-    const fallbackPayload = { ...basePayload, coach_id: null };
-    res =
-      operation === 'update' && normalizedExistingId
-        ? await client
-            .from('batches')
-            .update(fallbackPayload)
-            .eq('id', normalizedExistingId)
-            .select('*')
-            .single()
-        : await client.from('batches').insert(fallbackPayload).select('*').single();
-  }
+      : await client.from('batches').insert(payload).select('*').single();
 
   if (res.error || !res.data) {
     const msg = res.error?.message ?? 'Failed to save batch in Supabase.';
@@ -817,7 +892,19 @@ export async function upsertSupabaseBatch(
     };
   }
 
-  return { ok: true, data: mapBatchRow(res.data as Record<string, unknown>, 0) };
+  const mapped = mapBatchRow(res.data as Record<string, unknown>, 0);
+  return {
+    ok: true,
+    data: {
+      ...mapped,
+      programTitle: batch.programTitle.trim() || mapped.programTitle || 'General Training',
+      coachName: batch.coachName.trim() || mapped.coachName || 'To Be Assigned',
+      timingPlaceholder:
+        batch.timingPlaceholder.trim() || mapped.timingPlaceholder || 'Schedule to be set',
+      status: mapped.isActive === false ? 'Archived' : batch.status === 'Archived' ? 'Open' : batch.status,
+      assignedStudentIds: batch.assignedStudentIds ?? [],
+    },
+  };
 }
 
 export async function deleteSupabaseBatch(id: string): Promise<RepositoryActionResult> {
@@ -1011,7 +1098,7 @@ export async function upsertSupabaseStudent(
   if (normalizedBatchId !== null) {
     const { data: dbBatch, error: batchLookupError } = await client
       .from('batches')
-      .select('id, name')
+      .select('id, batch_name')
       .eq('id', normalizedBatchId)
       .maybeSingle();
 
@@ -1031,8 +1118,8 @@ export async function upsertSupabaseStudent(
       };
     }
 
-    if (dbBatch && typeof dbBatch.name === 'string' && dbBatch.name.trim()) {
-      resolvedBatchName = dbBatch.name.trim();
+    if (dbBatch && typeof dbBatch.batch_name === 'string' && dbBatch.batch_name.trim()) {
+      resolvedBatchName = dbBatch.batch_name.trim();
     }
   }
 
@@ -1171,10 +1258,10 @@ export async function upsertSupabaseFeePackage(
   }
 
   const payload = {
-    name: pkg.name.trim(),
-    program_scope: pkg.programScope.trim(),
-    billing_cycle: pkg.billingCycle.trim(),
-    amount_label: pkg.amountPlaceholder.trim(),
+    name: pkg.name.trim() || 'To be confirmed',
+    program_scope: pkg.programScope.trim() || null,
+    billing_cycle: pkg.billingCycle.trim() || null,
+    amount_label: pkg.amountPlaceholder.trim() || null,
     status: pkg.status,
   };
 
@@ -1221,12 +1308,13 @@ export async function upsertSupabaseFeeRecord(
   }
 
   const sharedFields = {
-    program: record.program.trim(),
-    package_name: record.packageName.trim(),
-    amount_label: record.amountPlaceholder.trim(),
-    due_date_label: record.dueDateLabel.trim(),
+    invoice_code: record.invoiceCode.trim() || null,
+    program: record.program.trim() || null,
+    package_name: record.packageName.trim() || null,
+    amount_label: record.amountPlaceholder.trim() || null,
+    due_date_label: record.dueDateLabel.trim() || null,
     status: record.status,
-    last_payment_note: record.lastPaymentNote.trim(),
+    last_payment_note: record.lastPaymentNote.trim() || null,
   };
 
   const query = cleanId
@@ -1239,8 +1327,7 @@ export async function upsertSupabaseFeeRecord(
     : authCheck.data.client
         .from('fee_records')
         .insert({
-          invoice_code: record.invoiceCode.trim(),
-          student_name: record.studentName.trim(),
+          student_name: record.studentName.trim() || 'To be confirmed',
           ...sharedFields,
         })
         .select('*')
@@ -1266,11 +1353,12 @@ export async function insertSupabasePayment(
   const { data, error } = await authCheck.data.client
     .from('payments')
     .insert({
-      invoice_code: payment.invoiceCode.trim(),
-      student_name: payment.studentName.trim(),
-      amount_label: payment.amountPlaceholder.trim(),
-      method_label: payment.methodPlaceholder.trim(),
-      notes: payment.notes.trim(),
+      invoice_code: payment.invoiceCode.trim() || null,
+      student_name: payment.studentName.trim() || 'To be confirmed',
+      amount_label: payment.amountPlaceholder.trim() || null,
+      method_label: payment.methodPlaceholder.trim() || null,
+      recorded_at: new Date().toISOString(),
+      notes: payment.notes.trim() || null,
     })
     .select('*')
     .single();

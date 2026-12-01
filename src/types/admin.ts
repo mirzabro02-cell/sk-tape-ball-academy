@@ -86,13 +86,17 @@ export interface AdminLegalDocument {
 export interface AdminBatch {
   id: string;
   name: string;
+  programId?: string;
   programTitle: string;
   coachId: string;
   coachName: string;
   capacity: number;
   assignedStudentIds: string[];
+  startTime?: string;
+  endTime?: string;
   timingPlaceholder: string;
   status: BatchStatus;
+  isActive?: boolean;
   isDatabaseBacked?: boolean;
 }
 

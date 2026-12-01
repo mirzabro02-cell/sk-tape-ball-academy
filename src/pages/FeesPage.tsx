@@ -102,14 +102,14 @@ export function FeesPage() {
                                   : 'text-[#C8202B] dark:text-[#D5A52B]'
                               }`}
                             >
-                              {pkg.billingCycle}
+                              {pkg.billingCycle || 'To be confirmed'}
                             </p>
                             <h3
                               className={`text-xl font-bold ${
                                 highlighted ? 'text-white' : 'text-[#07152C] dark:text-white'
                               }`}
                             >
-                              {pkg.name}
+                              {pkg.name || 'To be confirmed'}
                             </h3>
                           </div>
 
@@ -127,14 +127,14 @@ export function FeesPage() {
                                   : 'text-[#07152C] dark:text-[#D5A52B]'
                               }`}
                             >
-                              {pkg.amountPlaceholder}
+                              {pkg.amountPlaceholder || 'To be confirmed'}
                             </p>
                             <p
                               className={`mt-1 text-xs ${
                                 highlighted ? 'text-[#B4C4DC]' : 'text-[#64748B] dark:text-[#7F95B8]'
                               }`}
                             >
-                              Scope: {pkg.programScope}
+                              Scope: {pkg.programScope || 'To be confirmed'}
                             </p>
                           </div>
                         </div>

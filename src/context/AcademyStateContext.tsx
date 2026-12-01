@@ -1224,6 +1224,66 @@ function deriveBatchAssignments(batches: AdminBatch[], students: AdminStudent[])
   }));
 }
 
+function resolveMergedBatches(
+  dbBatches: AdminBatch[],
+  cmsBatches: AdminBatch[],
+  programs: AdminProgram[],
+  coaches: AdminCoach[],
+): AdminBatch[] {
+  const cmsById = new Map(cmsBatches.map((b) => [b.id, b]));
+  const mergedDbBatches = dbBatches.map((dbBatch) => {
+    const cmsBatch = cmsById.get(dbBatch.id);
+    const matchedProgram = dbBatch.programId
+      ? programs.find((p) => p.id === dbBatch.programId)
+      : undefined;
+    const matchedCoach = dbBatch.coachId
+      ? coaches.find((c) => c.id === dbBatch.coachId)
+      : undefined;
+
+    const programTitle =
+      matchedProgram?.title ||
+      (cmsBatch?.programTitle?.trim() || '') ||
+      'General Training';
+
+    const coachName =
+      matchedCoach?.fullName ||
+      (cmsBatch?.coachName?.trim() || '') ||
+      'To Be Assigned';
+
+    const dbTiming =
+      dbBatch.timingPlaceholder && dbBatch.timingPlaceholder !== 'Schedule to be set'
+        ? dbBatch.timingPlaceholder
+        : '';
+    const cmsTiming =
+      cmsBatch?.timingPlaceholder && cmsBatch.timingPlaceholder !== 'Schedule to be set'
+        ? cmsBatch.timingPlaceholder
+        : '';
+    const timingPlaceholder = cmsTiming || dbTiming || 'Schedule to be set';
+
+    const status =
+      dbBatch.isActive === false
+        ? 'Archived'
+        : cmsBatch && cmsBatch.status !== 'Archived'
+          ? cmsBatch.status
+          : dbBatch.status;
+
+    return {
+      ...dbBatch,
+      programTitle,
+      coachName,
+      timingPlaceholder,
+      status,
+    };
+  });
+
+  const dbIds = new Set(mergedDbBatches.map((b) => b.id));
+  const unsavedLegacyBatches = cmsBatches
+    .filter((b) => !dbIds.has(b.id) && !isValidUuid(b.id))
+    .map((b) => ({ ...b, isDatabaseBacked: false }));
+
+  return [...mergedDbBatches, ...unsavedLegacyBatches];
+}
+
 function loadInitialState(): AcademyPersistedState {
   if (typeof window === 'undefined') {
     return DEFAULT_STATE;
@@ -1455,11 +1515,12 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
 
           let resolvedBatches = mergedCms.batches;
           if (coreData.batchesTableAvailable && coreData.batches) {
-            const dbIds = new Set(coreData.batches.map((b) => b.id));
-            const unsavedLegacyBatches = mergedCms.batches
-              .filter((b) => !dbIds.has(b.id) && !isValidUuid(b.id))
-              .map((b) => ({ ...b, isDatabaseBacked: false }));
-            resolvedBatches = [...coreData.batches, ...unsavedLegacyBatches];
+            resolvedBatches = resolveMergedBatches(
+              coreData.batches,
+              mergedCms.batches,
+              mergedCms.programs,
+              mergedCms.coaches,
+            );
           } else if (isSupabaseConfigured) {
             resolvedBatches = mergedCms.batches.map((b) => ({
               ...b,
@@ -1489,16 +1550,26 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
             resolvedMatches = [...dbMatches, ...cmsOnlyMatches];
           }
 
+          const hasMigratedFeeRows =
+            coreData.feeTablesAvailable &&
+            ((coreData.feePackages?.length ?? 0) > 0 ||
+              (coreData.feeRecords?.length ?? 0) > 0 ||
+              (coreData.paymentHistory?.length ?? 0) > 0);
+          const hasFallbackFeeRows =
+            mergedCms.feePackages.length > 0 ||
+            mergedCms.feeRecords.length > 0 ||
+            mergedCms.paymentHistory.length > 0;
+          const useFeeTables =
+            coreData.feeTablesAvailable && (hasMigratedFeeRows || !hasFallbackFeeRows);
+
+          feeTablesAvailableRef.current = useFeeTables;
+
           const resolvedFeePackages =
-            coreData.feeTablesAvailable && coreData.feePackages
-              ? coreData.feePackages
-              : mergedCms.feePackages;
+            useFeeTables && coreData.feePackages ? coreData.feePackages : mergedCms.feePackages;
           const resolvedFeeRecords =
-            coreData.feeTablesAvailable && coreData.feeRecords
-              ? coreData.feeRecords
-              : mergedCms.feeRecords;
+            useFeeTables && coreData.feeRecords ? coreData.feeRecords : mergedCms.feeRecords;
           const resolvedPaymentHistory =
-            coreData.feeTablesAvailable && coreData.paymentHistory
+            useFeeTables && coreData.paymentHistory
               ? coreData.paymentHistory
               : mergedCms.paymentHistory;
 
@@ -1862,7 +1933,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
           students: nextStudents,
         };
       });
-      void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+      await saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
       setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       return {
         ok: true,
@@ -1916,7 +1987,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
           students: nextStudents,
         };
       });
-      void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+      await saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
       setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       return { ok: true, localOnly: false };
     }
@@ -2178,7 +2249,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       amountPlaceholder: target.amountPlaceholder,
       dueDateLabel: target.dueDateLabel,
       status: 'Paid',
-      lastPaymentNote: notes.trim() || 'Payment recorded.',
+      lastPaymentNote: notes.trim(),
     };
 
     const paymentPayload: Omit<AdminPaymentHistoryItem, 'id'> = {
@@ -2191,7 +2262,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         month: 'short',
         year: 'numeric',
       }),
-      notes: notes.trim() || 'Recorded by academy administrator.',
+      notes: notes.trim(),
     };
 
     if (isSupabaseConfigured) {
