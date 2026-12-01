@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, ClipboardCheck } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
-import type { AttendanceMark } from '@/src/types/admin';
+import type { AdminAttendanceLog, AttendanceMark } from '@/src/types/admin';
 import { AdminDonutBreakdown } from '@/src/components/admin/AdminCharts';
 import { AdminEmptyState, AdminPageHeader } from '@/src/components/admin/AdminPrimitives';
 import { useAdminToast } from '@/src/components/admin/AdminToastContext';
@@ -14,14 +14,13 @@ import { Select } from '@/src/components/ui/Select';
 export function AdminAttendancePage() {
   useDocumentTitle('Attendance Management');
   const { showToast } = useAdminToast();
-  const { state } = useAcademyState();
+  const { state, persistCmsUpdate } = useAcademyState();
 
   const [selectedBatchId, setSelectedBatchId] = useState(state.batches[0]?.id ?? 'all');
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [marks, setMarks] = useState<Record<string, AttendanceMark>>({});
-  const [historyLog, setHistoryLog] = useState<
-    { id: string; date: string; batchName: string; summary: string }[]
-  >([]);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const activeBatch = state.batches.find((b) => b.id === selectedBatchId);
 
@@ -43,19 +42,38 @@ export function AdminAttendancePage() {
     return { present, absent, late };
   }, [batchRoster, marks]);
 
-  function handleSaveAttendance() {
+  async function handleSaveAttendance() {
     if (batchRoster.length === 0) return;
-    const summaryText = `${summary.present} Present · ${summary.absent} Absent · ${summary.late} Late`;
-    setHistoryLog((prev) => [
-      {
-        id: `hist-${Date.now()}`,
+    setSaveError(null);
+    setIsSaving(true);
+    try {
+      const summaryText = `${summary.present} Present · ${summary.absent} Absent · ${summary.late} Late`;
+      const nextLog: AdminAttendanceLog = {
+        id: `att-${Date.now()}`,
         date: selectedDate,
+        batchId: selectedBatchId,
         batchName: activeBatch?.name ?? 'All Enrolled Students',
         summary: summaryText,
-      },
-      ...prev,
-    ]);
-    showToast('Attendance Logged', `Session sheet saved for ${selectedDate}.`);
+      };
+      const res = await persistCmsUpdate((prev) => ({
+        ...prev,
+        attendanceLogs: [nextLog, ...prev.attendanceLogs],
+      }));
+      if (!res.ok) {
+        const msg = res.error ?? 'Failed to save attendance sheet to Supabase.';
+        setSaveError(msg);
+        showToast('Save Failed', msg, 'warning');
+        return;
+      }
+      showToast(
+        'Attendance Logged',
+        res.localOnly
+          ? `Session sheet saved locally for ${selectedDate} (Local Preview Mode).`
+          : `Session sheet saved to Supabase for ${selectedDate}.`,
+      );
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -65,13 +83,25 @@ export function AdminAttendancePage() {
         description="Mark session attendance for enrolled athletes by batch and training date."
         actions={
           batchRoster.length > 0 ? (
-            <Button type="button" variant="primary" size="sm" onClick={handleSaveAttendance}>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={isSaving}
+              onClick={() => void handleSaveAttendance()}
+            >
               <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
-              <span>Save Attendance Sheet</span>
+              <span>{isSaving ? 'Saving...' : 'Save Attendance Sheet'}</span>
             </Button>
           ) : undefined
         }
       />
+
+      {saveError && (
+        <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+          {saveError}
+        </p>
+      )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
         <Card padding="md" className="lg:col-span-8 space-y-5">
@@ -185,13 +215,13 @@ export function AdminAttendancePage() {
             <h2 className="text-base font-bold text-[#07152C] dark:text-white">
               Saved Attendance Sheets
             </h2>
-            {historyLog.length === 0 ? (
+            {state.attendanceLogs.length === 0 ? (
               <p className="text-xs text-[#64748B] dark:text-[#A3B4CC]">
-                No sheets logged in this session yet.
+                No sheets logged yet.
               </p>
             ) : (
               <div className="space-y-2">
-                {historyLog.map((entry) => (
+                {state.attendanceLogs.map((entry) => (
                   <div
                     key={entry.id}
                     className="rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] p-3 text-xs space-y-0.5 dark:border-white/10 dark:bg-[#07152C]"

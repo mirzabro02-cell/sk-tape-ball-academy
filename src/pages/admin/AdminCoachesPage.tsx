@@ -39,7 +39,7 @@ function slugifyCoach(name: string): string {
 export function AdminCoachesPage() {
   useDocumentTitle('Coach Management');
   const { showToast } = useAdminToast();
-  const { state, setCoaches } = useAcademyState();
+  const { state, persistCmsUpdate } = useAcademyState();
 
   const coaches = state.coaches;
   const [searchQuery, setSearchQuery] = useState('');
@@ -49,6 +49,7 @@ export function AdminCoachesPage() {
   const [editingCoach, setEditingCoach] = useState<AdminCoach | null>(null);
   const [viewCoach, setViewCoach] = useState<AdminCoach | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminCoach | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
@@ -109,7 +110,7 @@ export function AdminCoachesPage() {
     setFormOpen(true);
   }
 
-  function handleSave(event: FormEvent<HTMLFormElement>) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!fullName.trim() || !roleTitle.trim()) {
       setFormError('Coach full name and role title are required.');
@@ -132,55 +133,131 @@ export function AdminCoachesPage() {
       .map((s) => s.trim())
       .filter(Boolean);
 
-    if (editingCoach) {
-      setCoaches((prev) =>
-        prev.map((c) =>
-          c.id === editingCoach.id
-            ? {
-                ...c,
-                fullName: fullName.trim(),
-                slug: c.slug || slugifyCoach(fullName) || c.id,
-                roleTitle: roleTitle.trim(),
-                experienceLabel: experienceLabel.trim(),
-                specialties,
-                assignedPrograms,
-                status,
-                published,
-                bio: bio.trim(),
-                imageSrc: portraitMedia.src,
-                imageTransform: portraitMedia.transform,
-              }
-            : c,
-        ),
-      );
-      showToast('Coach Updated', `${fullName.trim()} saved.`);
-    } else {
-      const id = `coach-${Date.now()}`;
-      const newCoach: AdminCoach = {
-        id,
-        slug: slugifyCoach(fullName) || id,
-        fullName: fullName.trim(),
-        roleTitle: roleTitle.trim(),
-        specialties,
-        assignedPrograms,
-        status,
-        published,
-        experienceLabel: experienceLabel.trim(),
-        avatarLabel: fullName
-          .trim()
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((p) => p[0]?.toUpperCase() ?? '')
-          .join(''),
-        bio: bio.trim(),
-        imageSrc: portraitMedia.src,
-        imageTransform: portraitMedia.transform,
-      };
-      setCoaches((prev) => [newCoach, ...prev]);
-      showToast('Coach Added', `${newCoach.fullName} added to coaching staff.`);
-    }
+    const cleanedName = fullName.trim();
+    const cleanedRole = roleTitle.trim();
 
-    setFormOpen(false);
+    setFormError(null);
+    setIsSaving(true);
+    try {
+      if (editingCoach) {
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          coaches: prev.coaches.map((c) =>
+            c.id === editingCoach.id
+              ? {
+                  ...c,
+                  fullName: cleanedName,
+                  slug: c.slug || slugifyCoach(cleanedName) || c.id,
+                  roleTitle: cleanedRole,
+                  experienceLabel: experienceLabel.trim(),
+                  specialties,
+                  assignedPrograms,
+                  status,
+                  published,
+                  bio: bio.trim(),
+                  imageSrc: portraitMedia.src,
+                  imageTransform: portraitMedia.transform,
+                }
+              : c,
+          ),
+        }));
+
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to update coach profile in Supabase.');
+          return;
+        }
+
+        showToast(
+          'Coach Updated',
+          res.localOnly
+            ? `${cleanedName} saved locally (Local Preview Mode).`
+            : `${cleanedName} saved to Supabase.`,
+        );
+      } else {
+        const id = `coach-${Date.now()}`;
+        const newCoach: AdminCoach = {
+          id,
+          slug: slugifyCoach(cleanedName) || id,
+          fullName: cleanedName,
+          roleTitle: cleanedRole,
+          specialties,
+          assignedPrograms,
+          status,
+          published,
+          experienceLabel: experienceLabel.trim(),
+          avatarLabel: cleanedName
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((p) => p[0]?.toUpperCase() ?? '')
+            .join(''),
+          bio: bio.trim(),
+          imageSrc: portraitMedia.src,
+          imageTransform: portraitMedia.transform,
+        };
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          coaches: [newCoach, ...prev.coaches],
+        }));
+
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to add coach profile to Supabase.');
+          return;
+        }
+
+        showToast(
+          'Coach Added',
+          res.localOnly
+            ? `${newCoach.fullName} added locally (Local Preview Mode).`
+            : `${newCoach.fullName} saved to Supabase.`,
+        );
+      }
+
+      setFormOpen(false);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleTogglePublish(coach: AdminCoach) {
+    const nextPublished = !(coach.published ?? true);
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      coaches: prev.coaches.map((c) =>
+        c.id === coach.id ? { ...c, published: nextPublished } : c,
+      ),
+    }));
+    if (!res.ok) {
+      showToast('Update Failed', res.error ?? 'Could not update coach visibility.', 'warning');
+      return;
+    }
+    showToast(
+      nextPublished ? 'Coach Published' : 'Coach Hidden',
+      res.localOnly
+        ? `${coach.fullName} updated locally (Local Preview Mode).`
+        : `${coach.fullName} visibility saved to Supabase.`,
+      'info',
+    );
+  }
+
+  async function handleConfirmDelete(): Promise<boolean> {
+    if (!deleteTarget) return true;
+    const target = deleteTarget;
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      coaches: prev.coaches.filter((c) => c.id !== target.id),
+    }));
+    if (!res.ok) {
+      showToast('Delete Failed', res.error ?? 'Could not remove coach profile.', 'warning');
+      return false;
+    }
+    showToast(
+      'Coach Removed',
+      res.localOnly
+        ? `${target.fullName} removed locally (Local Preview Mode).`
+        : `${target.fullName} removed from Supabase.`,
+      'warning',
+    );
+    return true;
   }
 
   return (
@@ -308,15 +385,7 @@ export function AdminCoachesPage() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        setCoaches((prev) =>
-                          prev.map((c) =>
-                            c.id === coach.id
-                              ? { ...c, published: !(c.published ?? true) }
-                              : c,
-                          ),
-                        );
-                      }}
+                      onClick={() => void handleTogglePublish(coach)}
                     >
                       {coach.published ?? true ? (
                         <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -356,7 +425,7 @@ export function AdminCoachesPage() {
         title={editingCoach ? 'Edit Coach Profile' : 'Add Coach Profile'}
         maxWidth="xl"
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <ImageManager
             label="Coach Portrait"
             emptyPlaceholderLabel="Add Coach Photo"
@@ -431,7 +500,7 @@ export function AdminCoachesPage() {
           </label>
 
           {formError && (
-            <p className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
               {formError}
             </p>
           )}
@@ -440,8 +509,8 @@ export function AdminCoachesPage() {
             <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              {editingCoach ? 'Save Changes' : 'Add Coach'}
+            <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+              {isSaving ? 'Saving...' : editingCoach ? 'Save Changes' : 'Add Coach'}
             </Button>
           </div>
         </form>
@@ -505,11 +574,7 @@ export function AdminCoachesPage() {
       <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (!deleteTarget) return;
-          setCoaches((prev) => prev.filter((c) => c.id !== deleteTarget.id));
-          showToast('Coach Removed', `${deleteTarget.fullName} removed.`, 'warning');
-        }}
+        onConfirm={handleConfirmDelete}
         title="Remove Coach Profile"
         message={`Remove ${deleteTarget?.fullName ?? 'this coach'} from the coaching roster?`}
         confirmLabel="Remove"

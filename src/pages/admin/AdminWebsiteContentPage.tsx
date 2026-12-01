@@ -72,8 +72,16 @@ const FACILITY_CATEGORY_OPTIONS: { value: AdminFacilityItem['category']; label: 
 export function AdminWebsiteContentPage() {
   useDocumentTitle('Website Content Management');
   const { showToast } = useAdminToast();
-  const { state, setWebsiteSections, setFacilities, setFaqs, setLegalDocuments, updateSiteSettings } =
-    useAcademyState();
+  const {
+    state,
+    persistCmsUpdate,
+    persistSiteSettings,
+    setWebsiteSections,
+    setFacilities,
+    setFaqs,
+    setLegalDocuments,
+    updateSiteSettings,
+  } = useAcademyState();
 
   const sections = state.websiteSections;
   const [selectedId, setSelectedId] = useState(sections[0]?.id ?? 'hero');
@@ -83,6 +91,8 @@ export function AdminWebsiteContentPage() {
   const [editingFacilityId, setEditingFacilityId] = useState<string | null>(null);
   const [editingFaqId, setEditingFaqId] = useState<string | null>(null);
   const [editingPolicySlug, setEditingPolicySlug] = useState<LegalDocumentSlug | null>(null);
+  const [sectionError, setSectionError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     setValuesDraft(state.siteSettings.aboutValues.join(', '));
@@ -114,18 +124,52 @@ export function AdminWebsiteContentPage() {
     );
   }
 
-  function moveSection(index: number, direction: -1 | 1) {
+  async function moveSection(index: number, direction: -1 | 1) {
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= sections.length) return;
-    setWebsiteSections((prev) => {
-      const next = [...prev];
+    const res = await persistCmsUpdate((prev) => {
+      const next = [...prev.websiteSections];
       const [moved] = next.splice(index, 1);
+      if (!moved) return prev;
       next.splice(targetIndex, 0, moved);
-      return next;
+      return { ...prev, websiteSections: next };
     });
+    if (!res.ok) {
+      showToast('Reorder Failed', res.error ?? 'Could not save section order.', 'warning');
+      return;
+    }
+    showToast(
+      'Section Order Saved',
+      res.localOnly
+        ? 'Section order updated locally (Local Preview Mode).'
+        : 'Section order saved to Supabase.',
+      'info',
+    );
   }
 
-  function addFacilityItem() {
+  async function toggleSectionVisibility() {
+    if (!activeSection) return;
+    const nextVisible = !(activeSection.visible !== false);
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      websiteSections: prev.websiteSections.map((sec) =>
+        sec.id === activeSection.id ? { ...sec, visible: nextVisible } : sec,
+      ),
+    }));
+    if (!res.ok) {
+      showToast('Update Failed', res.error ?? 'Could not update section visibility.', 'warning');
+      return;
+    }
+    showToast(
+      nextVisible ? 'Section Visible' : 'Section Hidden',
+      res.localOnly
+        ? `${activeSection.label} visibility updated locally (Local Preview Mode).`
+        : `${activeSection.label} visibility saved to Supabase.`,
+      'info',
+    );
+  }
+
+  async function addFacilityItem() {
     const newId = `fac-${Date.now()}`;
     const newItem: AdminFacilityItem = {
       id: newId,
@@ -134,9 +178,21 @@ export function AdminWebsiteContentPage() {
       description: '',
       published: false,
     };
-    setFacilities((prev) => [...prev, newItem]);
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      facilities: [...prev.facilities, newItem],
+    }));
+    if (!res.ok) {
+      showToast('Add Failed', res.error ?? 'Could not add facility item.', 'warning');
+      return;
+    }
     setEditingFacilityId(newId);
-    showToast('Facility Added', 'Enter confirmed details and publish when ready.');
+    showToast(
+      'Facility Added',
+      res.localOnly
+        ? 'Facility item added locally (Local Preview Mode). Enter confirmed details and save.'
+        : 'Facility item saved to Supabase. Enter confirmed details and publish when ready.',
+    );
   }
 
   function updateFacilityItem(id: string, patch: Partial<AdminFacilityItem>) {
@@ -145,15 +201,48 @@ export function AdminWebsiteContentPage() {
     );
   }
 
-  function deleteFacilityItem(id: string) {
-    setFacilities((prev) => prev.filter((item) => item.id !== id));
+  async function toggleFacilityPublish(facility: AdminFacilityItem, nextPublished: boolean) {
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      facilities: prev.facilities.map((item) =>
+        item.id === facility.id ? { ...item, published: nextPublished } : item,
+      ),
+    }));
+    if (!res.ok) {
+      showToast('Update Failed', res.error ?? 'Could not update facility visibility.', 'warning');
+      return;
+    }
+    showToast(
+      nextPublished ? 'Facility Published' : 'Facility Hidden',
+      res.localOnly
+        ? `${facility.title} updated locally (Local Preview Mode).`
+        : `${facility.title} visibility saved to Supabase.`,
+      'info',
+    );
+  }
+
+  async function deleteFacilityItem(id: string) {
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      facilities: prev.facilities.filter((item) => item.id !== id),
+    }));
+    if (!res.ok) {
+      showToast('Delete Failed', res.error ?? 'Could not delete facility item.', 'warning');
+      return;
+    }
     if (editingFacilityId === id) {
       setEditingFacilityId(null);
     }
-    showToast('Facility Removed', 'Facility item deleted from CMS.', 'warning');
+    showToast(
+      'Facility Removed',
+      res.localOnly
+        ? 'Facility item removed locally (Local Preview Mode).'
+        : 'Facility item deleted from Supabase.',
+      'warning',
+    );
   }
 
-  function addFaqItem() {
+  async function addFaqItem() {
     const newId = `faq-${Date.now()}`;
     const newItem: AdminFaqItem = {
       id: newId,
@@ -162,21 +251,67 @@ export function AdminWebsiteContentPage() {
       answer: 'To be confirmed',
       published: true,
     };
-    setFaqs((prev) => [...prev, newItem]);
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      faqs: [...prev.faqs, newItem],
+    }));
+    if (!res.ok) {
+      showToast('Add Failed', res.error ?? 'Could not add FAQ item.', 'warning');
+      return;
+    }
     setEditingFaqId(newId);
-    showToast('FAQ Added', 'Update the question, answer, and publish toggle.');
+    showToast(
+      'FAQ Added',
+      res.localOnly
+        ? 'FAQ added locally (Local Preview Mode). Update text and click Save Changes.'
+        : 'FAQ saved to Supabase. Update question and answer then Save Changes.',
+    );
   }
 
   function updateFaqItem(id: string, patch: Partial<AdminFaqItem>) {
     setFaqs((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   }
 
-  function deleteFaqItem(id: string) {
-    setFaqs((prev) => prev.filter((item) => item.id !== id));
+  async function toggleFaqPublish(faq: AdminFaqItem) {
+    const nextPublished = !faq.published;
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      faqs: prev.faqs.map((item) =>
+        item.id === faq.id ? { ...item, published: nextPublished } : item,
+      ),
+    }));
+    if (!res.ok) {
+      showToast('Update Failed', res.error ?? 'Could not update FAQ visibility.', 'warning');
+      return;
+    }
+    showToast(
+      nextPublished ? 'FAQ Published' : 'FAQ Hidden',
+      res.localOnly
+        ? 'FAQ visibility updated locally (Local Preview Mode).'
+        : 'FAQ visibility saved to Supabase.',
+      'info',
+    );
+  }
+
+  async function deleteFaqItem(id: string) {
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      faqs: prev.faqs.filter((item) => item.id !== id),
+    }));
+    if (!res.ok) {
+      showToast('Delete Failed', res.error ?? 'Could not remove FAQ item.', 'warning');
+      return;
+    }
     if (editingFaqId === id) {
       setEditingFaqId(null);
     }
-    showToast('FAQ Removed', 'Question removed from FAQs.', 'warning');
+    showToast(
+      'FAQ Removed',
+      res.localOnly
+        ? 'Question removed locally (Local Preview Mode).'
+        : 'Question removed from Supabase.',
+      'warning',
+    );
   }
 
   function updateLegalDocument(slug: LegalDocumentSlug, patch: Partial<AdminLegalDocument>) {
@@ -185,8 +320,30 @@ export function AdminWebsiteContentPage() {
     );
   }
 
-  function saveCurrentSection(publish = false) {
+  async function toggleLegalPublish(doc: AdminLegalDocument, nextPublished: boolean) {
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      legalDocuments: prev.legalDocuments.map((item) =>
+        item.slug === doc.slug ? { ...item, published: nextPublished } : item,
+      ),
+    }));
+    if (!res.ok) {
+      showToast('Update Failed', res.error ?? 'Could not update policy visibility.', 'warning');
+      return;
+    }
+    showToast(
+      nextPublished ? 'Policy Published' : 'Policy Hidden',
+      res.localOnly
+        ? `/${doc.slug} visibility updated locally (Local Preview Mode).`
+        : `/${doc.slug} visibility saved to Supabase.`,
+      'info',
+    );
+  }
+
+  async function saveCurrentSection(publish = false) {
     if (!activeSection) return;
+    setSectionError(null);
+
     const fieldsToCheck = [
       activeSection.headline,
       activeSection.subheadline,
@@ -236,45 +393,63 @@ export function AdminWebsiteContentPage() {
     }
 
     if (containsUnsafeHtml(fieldsToCheck)) {
-      showToast(
-        'Blocked Unsafe Input',
-        'HTML tags (< or >) are not permitted in website text.',
-        'warning',
-      );
+      const msg = 'HTML tags (< or >) are not permitted in website text.';
+      setSectionError(msg);
+      showToast('Blocked Unsafe Input', msg, 'warning');
       return;
     }
 
-    if (activeSection.id === 'about') {
-      const parsedValues = valuesDraft
-        .split(/[,\n]+/)
-        .map((v) => v.trim())
-        .filter(Boolean);
-      updateSiteSettings((prev) => ({
-        ...prev,
-        aboutValues: parsedValues,
-      }));
-    }
+    const parsedValues =
+      activeSection.id === 'about'
+        ? valuesDraft
+            .split(/[,\n]+/)
+            .map((v) => v.trim())
+            .filter(Boolean)
+        : null;
 
-    setWebsiteSections((prev) =>
-      prev.map((sec) =>
-        sec.id === activeSection.id
-          ? {
-              ...sec,
-              published: publish ? true : (sec.published ?? true),
-              lastUpdatedLabel: publish ? 'Published' : 'Saved',
-            }
-          : sec,
-      ),
-    );
-    showToast(
-      publish ? 'Section Published' : 'Changes Saved',
-      `"${activeSection.label}" ${publish ? 'is now live on the website' : 'changes saved'}.`,
-    );
+    setIsSaving(true);
+    try {
+      const res = await persistCmsUpdate((prev) => ({
+        ...prev,
+        siteSettings:
+          parsedValues !== null
+            ? {
+                ...prev.siteSettings,
+                aboutValues: parsedValues,
+              }
+            : prev.siteSettings,
+        websiteSections: prev.websiteSections.map((sec) =>
+          sec.id === activeSection.id
+            ? {
+                ...sec,
+                published: publish ? true : (sec.published ?? true),
+                lastUpdatedLabel: publish ? 'Published' : 'Saved',
+              }
+            : sec,
+        ),
+      }));
+
+      if (!res.ok) {
+        const msg = res.error ?? 'Failed to save section content to Supabase.';
+        setSectionError(msg);
+        showToast('Save Failed', msg, 'warning');
+        return;
+      }
+
+      showToast(
+        publish ? 'Section Published' : 'Changes Saved',
+        res.localOnly
+          ? `"${activeSection.label}" updated locally (Local Preview Mode — not synced to Supabase).`
+          : `"${activeSection.label}" ${publish ? 'published to Supabase' : 'saved to Supabase'}.`,
+      );
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   function handleSaveSection(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    saveCurrentSection(false);
+    void saveCurrentSection(false);
   }
 
   if (!activeSection) return null;
@@ -302,18 +477,28 @@ export function AdminWebsiteContentPage() {
       : (state.siteSettings.pageHeroBackgrounds?.[selectedPageHeroDef.key] ??
           createManagedMedia(null));
 
-  function handleSelectedPageHeroChange(next: typeof selectedPageHeroValue) {
-    if (selectedPageHeroDef.key === 'home') {
-      updateSiteSettings((prev) => ({ ...prev, heroMedia: next }));
+  async function handleSelectedPageHeroChange(next: typeof selectedPageHeroValue) {
+    const res =
+      selectedPageHeroDef.key === 'home'
+        ? await persistSiteSettings((prev) => ({ ...prev, heroMedia: next }))
+        : await persistSiteSettings((prev) => ({
+            ...prev,
+            pageHeroBackgrounds: {
+              ...(prev.pageHeroBackgrounds ?? {}),
+              [selectedPageHeroDef.key]: next,
+            },
+          }));
+
+    if (!res.ok) {
+      showToast('Save Failed', res.error ?? 'Could not save hero background.', 'warning');
       return;
     }
-    updateSiteSettings((prev) => ({
-      ...prev,
-      pageHeroBackgrounds: {
-        ...(prev.pageHeroBackgrounds ?? {}),
-        [selectedPageHeroDef.key]: next,
-      },
-    }));
+    showToast(
+      'Hero Background Updated',
+      res.localOnly
+        ? `${selectedPageHeroDef.label} background saved locally (Local Preview Mode).`
+        : `${selectedPageHeroDef.label} background saved to Supabase.`,
+    );
   }
 
   return (
@@ -378,7 +563,7 @@ export function AdminWebsiteContentPage() {
                     <div className="flex items-center gap-0.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => moveSection(idx, -1)}
+                        onClick={() => void moveSection(idx, -1)}
                         disabled={idx === 0}
                         aria-label={`Move ${sec.label} up`}
                         className={`inline-flex h-6 w-6 items-center justify-center rounded-[6px] disabled:opacity-30 cursor-pointer ${
@@ -389,7 +574,7 @@ export function AdminWebsiteContentPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => moveSection(idx, 1)}
+                        onClick={() => void moveSection(idx, 1)}
                         disabled={idx === sections.length - 1}
                         aria-label={`Move ${sec.label} down`}
                         className={`inline-flex h-6 w-6 items-center justify-center rounded-[6px] disabled:opacity-30 cursor-pointer ${
@@ -447,7 +632,7 @@ export function AdminWebsiteContentPage() {
 
               <button
                 type="button"
-                onClick={() => updateField('visible', !isVisible)}
+                onClick={() => void toggleSectionVisibility()}
                 className={`inline-flex h-9 items-center gap-2 rounded-[10px] border px-3 text-xs font-semibold transition-colors cursor-pointer ${
                   isVisible
                     ? 'border-[#D5A52B]/50 bg-[#D5A52B]/15 text-[#9A6F0A] dark:text-[#D5A52B]'
@@ -1173,7 +1358,7 @@ export function AdminWebsiteContentPage() {
                         Manage verified Q&amp;A entries displayed publicly on /faqs.
                       </p>
                     </div>
-                    <Button type="button" variant="primary" size="sm" onClick={addFaqItem}>
+                    <Button type="button" variant="primary" size="sm" onClick={() => void addFaqItem()}>
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Add FAQ</span>
                     </Button>
@@ -1205,9 +1390,7 @@ export function AdminWebsiteContentPage() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                onClick={() =>
-                                  updateFaqItem(faq.id, { published: !faq.published })
-                                }
+                                onClick={() => void toggleFaqPublish(faq)}
                               >
                                 {faq.published ? (
                                   <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1227,7 +1410,7 @@ export function AdminWebsiteContentPage() {
                               </Button>
                               <button
                                 type="button"
-                                onClick={() => deleteFaqItem(faq.id)}
+                                onClick={() => void deleteFaqItem(faq.id)}
                                 aria-label={`Delete FAQ ${faq.question}`}
                                 className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#C8202B]/30 text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/35 dark:text-[#FCA5A5] cursor-pointer"
                               >
@@ -1294,7 +1477,7 @@ export function AdminWebsiteContentPage() {
                         publicly on /facilities.
                       </p>
                     </div>
-                    <Button type="button" variant="primary" size="sm" onClick={addFacilityItem}>
+                    <Button type="button" variant="primary" size="sm" onClick={() => void addFacilityItem()}>
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Add Facility</span>
                     </Button>
@@ -1344,9 +1527,7 @@ export function AdminWebsiteContentPage() {
                                     setEditingFacilityId(facility.id);
                                     return;
                                   }
-                                  updateFacilityItem(facility.id, {
-                                    published: !facility.published,
-                                  });
+                                  void toggleFacilityPublish(facility, !facility.published);
                                 }}
                               >
                                 {facility.published && isReadyToPublish ? (
@@ -1371,7 +1552,7 @@ export function AdminWebsiteContentPage() {
                               </Button>
                               <button
                                 type="button"
-                                onClick={() => deleteFacilityItem(facility.id)}
+                                onClick={() => void deleteFacilityItem(facility.id)}
                                 aria-label={`Delete ${facility.title}`}
                                 className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#C8202B]/30 text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/35 dark:text-[#FCA5A5] cursor-pointer"
                               >
@@ -1499,9 +1680,7 @@ export function AdminWebsiteContentPage() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                onClick={() =>
-                                  updateLegalDocument(doc.slug, { published: !doc.published })
-                                }
+                                onClick={() => void toggleLegalPublish(doc, !doc.published)}
                               >
                                 {doc.published ? (
                                   <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1576,6 +1755,12 @@ export function AdminWebsiteContentPage() {
                 </div>
               )}
 
+              {sectionError && (
+                <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+                  {sectionError}
+                </p>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#E2E8F0] dark:border-white/10">
                 <Button
                   type="button"
@@ -1588,18 +1773,19 @@ export function AdminWebsiteContentPage() {
                 </Button>
 
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <Button type="submit" variant="secondary" size="sm">
+                  <Button type="submit" variant="secondary" size="sm" disabled={isSaving}>
                     <Save className="h-4 w-4" aria-hidden="true" />
-                    <span>Save Changes</span>
+                    <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
                   </Button>
                   <Button
                     type="button"
                     variant="primary"
                     size="sm"
-                    onClick={() => saveCurrentSection(true)}
+                    disabled={isSaving}
+                    onClick={() => void saveCurrentSection(true)}
                   >
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    <span>Publish</span>
+                    <span>{isSaving ? 'Publishing...' : 'Publish'}</span>
                   </Button>
                 </div>
               </div>

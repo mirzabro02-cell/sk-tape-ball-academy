@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
@@ -261,30 +261,40 @@ export function AdminConfirmDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: () => void | boolean | Promise<void | boolean>;
   title: string;
   message: string;
   confirmLabel?: string;
   tone?: 'danger' | 'primary';
 }) {
+  const [isConfirming, setIsConfirming] = useState(false);
+
   return (
-    <AdminModal open={open} onClose={onClose} title={title} maxWidth="md">
+    <AdminModal open={open} onClose={() => (!isConfirming ? onClose() : undefined)} title={title} maxWidth="md">
       <div className="space-y-5">
         <p className="text-sm leading-relaxed text-[#64748B] dark:text-[#A3B4CC]">{message}</p>
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
-          <Button type="button" variant="outline" size="sm" onClick={onClose}>
+          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={isConfirming}>
             Cancel
           </Button>
           <Button
             type="button"
             variant={tone === 'danger' ? 'accent' : 'primary'}
             size="sm"
-            onClick={() => {
-              onConfirm();
-              onClose();
+            disabled={isConfirming}
+            onClick={async () => {
+              setIsConfirming(true);
+              try {
+                const res = await onConfirm();
+                if (res !== false) {
+                  onClose();
+                }
+              } finally {
+                setIsConfirming(false);
+              }
             }}
           >
-            {confirmLabel}
+            {isConfirming ? 'Processing...' : confirmLabel}
           </Button>
         </div>
       </div>

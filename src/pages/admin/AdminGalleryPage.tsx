@@ -5,7 +5,7 @@ import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import type { AdminMediaItem } from '@/src/types/admin';
 import { createManagedMedia, type ManagedMediaValue } from '@/src/types/media';
 import { isSeededSampleMedia } from '@/src/utils/gallery';
-import { sanitizeExternalUrl } from '@/src/utils/validation';
+import { containsUnsafeHtml, sanitizeExternalUrl } from '@/src/utils/validation';
 import {
   AdminConfirmDialog,
   AdminEmptyState,
@@ -32,7 +32,7 @@ const CATEGORIES: AdminMediaItem['category'][] = [
 export function AdminGalleryPage() {
   useDocumentTitle('Gallery Management');
   const { showToast } = useAdminToast();
-  const { state, setGallery } = useAcademyState();
+  const { state, persistCmsUpdate } = useAcademyState();
 
   const media = state.gallery;
   const [mediaTypeTab, setMediaTypeTab] = useState<'all' | 'image' | 'video'>('all');
@@ -41,6 +41,8 @@ export function AdminGalleryPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdminMediaItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminMediaItem | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [mediaType, setMediaType] = useState<'image' | 'video'>('image');
   const [title, setTitle] = useState('');
@@ -67,6 +69,7 @@ export function AdminGalleryPage() {
     setVideoUrl('');
     setMediaValue(createManagedMedia(null));
     setPublished(true);
+    setFormError(null);
     setFormOpen(true);
   }
 
@@ -81,24 +84,32 @@ export function AdminGalleryPage() {
       createManagedMedia(isSeededSampleMedia(item) ? null : item.assetPath, item.imageTransform),
     );
     setPublished(isSeededSampleMedia(item) ? false : item.published);
+    setFormError(null);
     setFormOpen(true);
   }
 
-  function handleSave(event: FormEvent<HTMLFormElement>) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanedTitle = title.trim();
     const cleanedSrc = mediaValue.src?.trim() ?? '';
-    if (!cleanedTitle || !cleanedSrc) return;
+    if (!cleanedTitle || !cleanedSrc) {
+      setFormError('Title and image asset are required.');
+      return;
+    }
+
+    if (containsUnsafeHtml([cleanedTitle, caption])) {
+      setFormError('HTML tags (< or >) are not permitted.');
+      return;
+    }
 
     const duplicateAsset = media.some(
       (item) => item.id !== editing?.id && item.assetPath.trim() === cleanedSrc,
     );
     if (duplicateAsset) {
-      showToast(
-        'Distinct Image Required',
-        'Each gallery item must have its own image rather than reusing an image from another item.',
-        'warning',
-      );
+      const msg =
+        'Each gallery item must have its own image rather than reusing an image from another item.';
+      setFormError(msg);
+      showToast('Distinct Image Required', msg, 'warning');
       return;
     }
 
@@ -106,56 +117,82 @@ export function AdminGalleryPage() {
     if (mediaType === 'video' && videoUrl.trim()) {
       const validVideo = sanitizeExternalUrl(videoUrl);
       if (!validVideo) {
-        showToast(
-          'Invalid Video URL',
-          'Please enter a valid http:// or https:// video link, or leave the field blank.',
-          'warning',
-        );
+        const msg = 'Please enter a valid http:// or https:// video link, or leave the field blank.';
+        setFormError(msg);
+        showToast('Invalid Video URL', msg, 'warning');
         return;
       }
       cleanedVideoUrl = validVideo;
     }
 
-    if (editing) {
-      setGallery((prev) =>
-        prev.map((m) =>
-          m.id === editing.id
-            ? {
-                ...m,
-                mediaType,
-                title: cleanedTitle,
-                category,
-                caption: caption.trim(),
-                assetPath: cleanedSrc,
-                videoUrl: cleanedVideoUrl,
-                imageTransform: mediaValue.transform,
-                published,
-                uploadedLabel: 'Uploaded',
-              }
-            : m,
-        ),
-      );
-      showToast('Gallery Updated', `${cleanedTitle} saved.`);
-    } else {
-      const next: AdminMediaItem = {
-        id: `med-${Date.now()}`,
-        mediaType,
-        title: cleanedTitle,
-        category,
-        caption: caption.trim(),
-        assetPath: cleanedSrc,
-        videoUrl: cleanedVideoUrl,
-        imageTransform: mediaValue.transform,
-        published,
-        uploadedLabel: 'Uploaded',
-      };
-      setGallery((prev) => [next, ...prev]);
-      showToast('Media Added', `${next.title} added to gallery.`);
+    setFormError(null);
+    setIsSaving(true);
+    try {
+      if (editing) {
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          gallery: prev.gallery.map((m) =>
+            m.id === editing.id
+              ? {
+                  ...m,
+                  mediaType,
+                  title: cleanedTitle,
+                  category,
+                  caption: caption.trim(),
+                  assetPath: cleanedSrc,
+                  videoUrl: cleanedVideoUrl,
+                  imageTransform: mediaValue.transform,
+                  published,
+                  uploadedLabel: 'Uploaded',
+                }
+              : m,
+          ),
+        }));
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to save gallery item.');
+          return;
+        }
+        showToast(
+          'Gallery Updated',
+          res.localOnly
+            ? `${cleanedTitle} saved locally (Local Preview Mode).`
+            : `${cleanedTitle} saved to Supabase.`,
+        );
+      } else {
+        const next: AdminMediaItem = {
+          id: `med-${Date.now()}`,
+          mediaType,
+          title: cleanedTitle,
+          category,
+          caption: caption.trim(),
+          assetPath: cleanedSrc,
+          videoUrl: cleanedVideoUrl,
+          imageTransform: mediaValue.transform,
+          published,
+          uploadedLabel: 'Uploaded',
+        };
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          gallery: [next, ...prev.gallery],
+        }));
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to add gallery item.');
+          return;
+        }
+        showToast(
+          'Media Added',
+          res.localOnly
+            ? `${next.title} added locally (Local Preview Mode).`
+            : `${next.title} saved to Supabase.`,
+        );
+      }
+      setFormOpen(false);
+    } finally {
+      setIsSaving(false);
     }
-    setFormOpen(false);
   }
 
-  function handleTogglePublish(item: AdminMediaItem) {
+  async function handleTogglePublish(item: AdminMediaItem) {
     if (!item.published && isSeededSampleMedia(item)) {
       showToast(
         'Real Photo Required',
@@ -166,14 +203,43 @@ export function AdminGalleryPage() {
       return;
     }
 
-    setGallery((prev) =>
-      prev.map((m) => (m.id === item.id ? { ...m, published: !m.published } : m)),
-    );
+    const nextPublished = !item.published;
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      gallery: prev.gallery.map((m) => (m.id === item.id ? { ...m, published: nextPublished } : m)),
+    }));
+    if (!res.ok) {
+      showToast('Update Failed', res.error ?? 'Could not update media visibility.', 'warning');
+      return;
+    }
     showToast(
-      item.published ? 'Media Hidden' : 'Media Published',
-      `${item.title} visibility updated.`,
+      nextPublished ? 'Media Published' : 'Media Hidden',
+      res.localOnly
+        ? `${item.title} updated locally (Local Preview Mode).`
+        : `${item.title} visibility saved to Supabase.`,
       'info',
     );
+  }
+
+  async function handleConfirmDelete(): Promise<boolean> {
+    if (!deleteTarget) return true;
+    const target = deleteTarget;
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      gallery: prev.gallery.filter((m) => m.id !== target.id),
+    }));
+    if (!res.ok) {
+      showToast('Delete Failed', res.error ?? 'Could not remove gallery item.', 'warning');
+      return false;
+    }
+    showToast(
+      'Media Deleted',
+      res.localOnly
+        ? `${target.title} removed locally (Local Preview Mode).`
+        : `${target.title} removed from Supabase.`,
+      'warning',
+    );
+    return true;
   }
 
   return (
@@ -306,7 +372,7 @@ export function AdminGalleryPage() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => handleTogglePublish(item)}
+                      onClick={() => void handleTogglePublish(item)}
                     >
                       {!isSample && item.published ? (
                         <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -338,7 +404,7 @@ export function AdminGalleryPage() {
         title={editing ? 'Edit Media Item' : 'Add Media Item'}
         maxWidth="xl"
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <ImageManager
             label={mediaType === 'video' ? 'Video Cover Thumbnail' : 'Academy Photo'}
             helperText="Upload an original academy image or enter a verified image URL. Each item uses its own unique photo."
@@ -399,12 +465,17 @@ export function AdminGalleryPage() {
             />
             <span>Publish on public Gallery page</span>
           </label>
+          {formError && (
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+              {formError}
+            </p>
+          )}
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
             <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm" disabled={!mediaValue.src}>
-              {editing ? 'Save Changes' : 'Add to Gallery'}
+            <Button type="submit" variant="primary" size="sm" disabled={!mediaValue.src || isSaving}>
+              {isSaving ? 'Saving...' : editing ? 'Save Changes' : 'Add to Gallery'}
             </Button>
           </div>
         </form>
@@ -413,11 +484,7 @@ export function AdminGalleryPage() {
       <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (!deleteTarget) return;
-          setGallery((prev) => prev.filter((m) => m.id !== deleteTarget.id));
-          showToast('Media Deleted', `${deleteTarget.title} removed.`, 'warning');
-        }}
+        onConfirm={handleConfirmDelete}
         title="Delete Media Item"
         message={`Remove "${deleteTarget?.title ?? ''}" from the gallery?`}
         confirmLabel="Delete"

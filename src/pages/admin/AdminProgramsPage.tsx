@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { AlertCircle, Eye, EyeOff, Pencil, Plus } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { ADMIN_IMAGE_ASSETS } from '@/src/assets/branding';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
@@ -7,6 +7,7 @@ import type { AdminProgram } from '@/src/types/admin';
 import { createManagedMedia, type ManagedMediaValue } from '@/src/types/media';
 import { containsUnsafeHtml } from '@/src/utils/validation';
 import {
+  AdminConfirmDialog,
   AdminModal,
   AdminPageHeader,
   AdminStatusBadge,
@@ -30,13 +31,16 @@ function splitLines(raw: string): string[] {
 export function AdminProgramsPage() {
   useDocumentTitle('Program Management');
   const { showToast } = useAdminToast();
-  const { state, setPrograms } = useAcademyState();
+  const { state, persistCmsUpdate } = useAcademyState();
 
   const programs = state.programs;
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdminProgram | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminProgram | null>(null);
+  const [deleteBlockedMessage, setDeleteBlockedMessage] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<AdminProgram['category']>('Skill Track');
@@ -56,9 +60,21 @@ export function AdminProgramsPage() {
     return programs.filter((p) => p.category === categoryFilter);
   }, [programs, categoryFilter]);
 
+  function getLinkedCounts(prog: AdminProgram) {
+    const normalizedTitle = prog.title.trim().toLowerCase();
+    const linkedStudents = state.students.filter(
+      (s) => s.program.trim().toLowerCase() === normalizedTitle,
+    ).length;
+    const linkedAdmissions = state.applications.filter(
+      (a) => a.requestedProgram.trim().toLowerCase() === normalizedTitle,
+    ).length;
+    return { linkedStudents, linkedAdmissions };
+  }
+
   function openAdd() {
     setEditing(null);
     setValidationError(null);
+    setDeleteBlockedMessage(null);
     setTitle('');
     setCategory('Skill Track');
     setDescription('');
@@ -77,6 +93,7 @@ export function AdminProgramsPage() {
   function openEdit(prog: AdminProgram) {
     setEditing(prog);
     setValidationError(null);
+    setDeleteBlockedMessage(null);
     setTitle(prog.title);
     setCategory(prog.category);
     setDescription(prog.description);
@@ -90,7 +107,7 @@ export function AdminProgramsPage() {
     setFormOpen(true);
   }
 
-  function handleSave(event: FormEvent<HTMLFormElement>) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setValidationError(null);
 
@@ -120,61 +137,155 @@ export function AdminProgramsPage() {
     const cleanedFocus = focusLabel.trim() || 'To be confirmed';
     const cleanedIntro = introduction.trim() || description.trim() || 'To be confirmed';
     const cleanedScheduleNote = scheduleNote.trim() || 'To be confirmed';
+    const cleanedTitle = title.trim();
+    const cleanedDescription = description.trim();
 
-    if (editing) {
-      setPrograms((prev) =>
-        prev.map((p) =>
-          p.id === editing.id
-            ? {
-                ...p,
-                title: title.trim(),
-                category,
-                description: description.trim(),
-                focusLabel: cleanedFocus,
-                introduction: cleanedIntro,
-                skillsCovered: cleanedSkills,
-                trainingApproach: cleanedApproach,
-                scheduleAndFeeNote: cleanedScheduleNote,
-                imagePath,
-                imageTransform: programMedia.transform,
-                published,
-              }
-            : p,
-        ),
-      );
-      showToast('Program Updated', `${title.trim()} updated.`);
-    } else {
-      const next: AdminProgram = {
-        id: `prog-${Date.now()}`,
-        code: String(programs.length + 1).padStart(2, '0'),
-        title: title.trim(),
-        category,
-        description: description.trim(),
-        focusLabel: cleanedFocus,
-        introduction: cleanedIntro,
-        skillsCovered: cleanedSkills,
-        trainingApproach: cleanedApproach,
-        scheduleAndFeeNote: cleanedScheduleNote,
-        imagePath,
-        imageTransform: programMedia.transform,
-        published,
-        enrolledDemoCount: 0,
-      };
-      setPrograms((prev) => [...prev, next]);
-      showToast('Program Added', `${next.title} created.`);
+    setIsSaving(true);
+    try {
+      if (editing) {
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          programs: prev.programs.map((p) =>
+            p.id === editing.id
+              ? {
+                  ...p,
+                  title: cleanedTitle,
+                  category,
+                  description: cleanedDescription,
+                  focusLabel: cleanedFocus,
+                  introduction: cleanedIntro,
+                  skillsCovered: cleanedSkills,
+                  trainingApproach: cleanedApproach,
+                  scheduleAndFeeNote: cleanedScheduleNote,
+                  imagePath,
+                  imageTransform: programMedia.transform,
+                  published,
+                }
+              : p,
+          ),
+        }));
+
+        if (!res.ok) {
+          setValidationError(res.error ?? 'Failed to save program changes to Supabase.');
+          return;
+        }
+
+        showToast(
+          'Program Updated',
+          res.localOnly
+            ? `${cleanedTitle} saved locally (Local Preview Mode — not synced to Supabase).`
+            : `${cleanedTitle} saved to Supabase.`,
+        );
+      } else {
+        const next: AdminProgram = {
+          id: `prog-${Date.now()}`,
+          code: String(programs.length + 1).padStart(2, '0'),
+          title: cleanedTitle,
+          category,
+          description: cleanedDescription,
+          focusLabel: cleanedFocus,
+          introduction: cleanedIntro,
+          skillsCovered: cleanedSkills,
+          trainingApproach: cleanedApproach,
+          scheduleAndFeeNote: cleanedScheduleNote,
+          imagePath,
+          imageTransform: programMedia.transform,
+          published,
+          enrolledDemoCount: 0,
+        };
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          programs: [...prev.programs, next],
+        }));
+
+        if (!res.ok) {
+          setValidationError(res.error ?? 'Failed to create program in Supabase.');
+          return;
+        }
+
+        showToast(
+          'Program Added',
+          res.localOnly
+            ? `${next.title} created locally (Local Preview Mode — not synced to Supabase).`
+            : `${next.title} saved to Supabase.`,
+        );
+      }
+      setFormOpen(false);
+    } finally {
+      setIsSaving(false);
     }
-    setFormOpen(false);
   }
 
-  function togglePublish(prog: AdminProgram) {
-    setPrograms((prev) =>
-      prev.map((p) => (p.id === prog.id ? { ...p, published: !p.published } : p)),
-    );
+  async function togglePublish(prog: AdminProgram) {
+    setDeleteBlockedMessage(null);
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      programs: prev.programs.map((p) => (p.id === prog.id ? { ...p, published: !p.published } : p)),
+    }));
+    if (!res.ok) {
+      showToast('Update Failed', res.error ?? 'Could not update program visibility.', 'warning');
+      return;
+    }
     showToast(
       prog.published ? 'Program Hidden' : 'Program Published',
-      `${prog.title} visibility updated.`,
+      res.localOnly
+        ? `${prog.title} visibility updated locally (Local Preview Mode).`
+        : `${prog.title} visibility saved to Supabase.`,
       'info',
     );
+  }
+
+  function handleDeleteClick(prog: AdminProgram) {
+    const { linkedStudents, linkedAdmissions } = getLinkedCounts(prog);
+    if (linkedStudents > 0 || linkedAdmissions > 0) {
+      const parts: string[] = [];
+      if (linkedStudents > 0) {
+        parts.push(`${linkedStudents} enrolled student${linkedStudents === 1 ? '' : 's'}`);
+      }
+      if (linkedAdmissions > 0) {
+        parts.push(`${linkedAdmissions} admission application${linkedAdmissions === 1 ? '' : 's'}`);
+      }
+      const message = `Cannot delete "${prog.title}" because it is linked to ${parts.join(' and ')}. Use "Hide" instead to unpublish this program from the public website without breaking existing records.`;
+      setDeleteBlockedMessage(message);
+      showToast('Deletion Blocked', message, 'warning');
+      return;
+    }
+
+    setDeleteBlockedMessage(null);
+    setDeleteTarget(prog);
+  }
+
+  async function handleConfirmDelete(): Promise<boolean> {
+    if (!deleteTarget) return true;
+    const target = deleteTarget;
+    const { linkedStudents, linkedAdmissions } = getLinkedCounts(target);
+    if (linkedStudents > 0 || linkedAdmissions > 0) {
+      showToast(
+        'Deletion Blocked',
+        `"${target.title}" is now linked to existing records. Use "Hide" instead.`,
+        'warning',
+      );
+      return true;
+    }
+
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      programs: prev.programs.filter((p) => p.id !== target.id),
+    }));
+
+    if (!res.ok) {
+      showToast('Delete Failed', res.error ?? 'Could not delete program from Supabase.', 'warning');
+      return false;
+    }
+
+    showToast(
+      'Program Deleted',
+      res.localOnly
+        ? `${target.title} removed locally (Local Preview Mode).`
+        : `${target.title} permanently deleted from Supabase.`,
+      'warning',
+    );
+    return true;
   }
 
   return (
@@ -189,6 +300,26 @@ export function AdminProgramsPage() {
           </Button>
         }
       />
+
+      {deleteBlockedMessage && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-[12px] border border-[#D5A52B]/50 bg-[#D5A52B]/12 px-4 py-3 text-xs font-medium text-[#07152C] dark:border-[#D5A52B]/40 dark:bg-[#D5A52B]/15 dark:text-[#FDE68A]"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309] dark:text-[#FBBF24]" aria-hidden="true" />
+            <span>{deleteBlockedMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDeleteBlockedMessage(null)}
+            aria-label="Dismiss notice"
+            className="shrink-0 rounded p-0.5 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         {['All', 'Skill Track', 'Level Track', 'Individual Coaching'].map((cat) => (
@@ -238,29 +369,41 @@ export function AdminProgramsPage() {
               </p>
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-[#E2E8F0] pt-3 dark:border-white/10">
-              <Button
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3 dark:border-white/10">
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => togglePublish(prog)}
+                onClick={() => handleDeleteClick(prog)}
+                aria-label={`Delete ${prog.title}`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[#C8202B]/30 px-3 text-xs font-semibold text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/35 dark:text-[#FCA5A5] cursor-pointer"
               >
-                {prog.published ? (
-                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>{prog.published ? 'Hide' : 'Publish'}</span>
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => openEdit(prog)}
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Edit</span>
-              </Button>
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Delete</span>
+              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void togglePublish(prog)}
+                >
+                  {prog.published ? (
+                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{prog.published ? 'Hide' : 'Publish'}</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => openEdit(prog)}
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Edit</span>
+                </Button>
+              </div>
             </div>
           </Card>
         ))}
@@ -272,7 +415,7 @@ export function AdminProgramsPage() {
         title={editing ? 'Edit Training Program & Detail Page' : 'Add Training Program'}
         maxWidth="xl"
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <ImageManager
             label="Program Cover Image"
             value={programMedia}
@@ -373,12 +516,22 @@ export function AdminProgramsPage() {
             <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              {editing ? 'Save Program' : 'Create Program'}
+            <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+              {isSaving ? 'Saving...' : editing ? 'Save Program' : 'Create Program'}
             </Button>
           </div>
         </form>
       </AdminModal>
+
+      <AdminConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete Training Program"
+        message={`Permanently delete "${deleteTarget?.title ?? ''}"? This removes the program from the catalog and cannot be undone.`}
+        confirmLabel="Delete Program"
+        tone="danger"
+      />
     </div>
   );
 }

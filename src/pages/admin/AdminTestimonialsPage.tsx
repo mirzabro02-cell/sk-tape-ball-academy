@@ -3,6 +3,7 @@ import { Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import type { AdminTestimonial, ApprovalStatus } from '@/src/types/admin';
+import { containsUnsafeHtml } from '@/src/utils/validation';
 import {
   AdminConfirmDialog,
   AdminEmptyState,
@@ -26,11 +27,13 @@ const APPROVAL_BADGE: Record<ApprovalStatus, 'success' | 'warning' | 'neutral'> 
 export function AdminTestimonialsPage() {
   useDocumentTitle('Testimonials Management');
   const { showToast } = useAdminToast();
-  const { state, setTestimonials } = useAcademyState();
+  const { state, persistCmsUpdate } = useAcademyState();
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdminTestimonial | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminTestimonial | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [authorName, setAuthorName] = useState('');
   const [authorRole, setAuthorRole] = useState('Player / Guardian');
@@ -45,6 +48,7 @@ export function AdminTestimonialsPage() {
     setContent('');
     setApprovalStatus('Approved');
     setPublished(true);
+    setFormError(null);
     setFormOpen(true);
   }
 
@@ -55,42 +59,121 @@ export function AdminTestimonialsPage() {
     setContent(t.content);
     setApprovalStatus(t.approvalStatus);
     setPublished(t.published);
+    setFormError(null);
     setFormOpen(true);
   }
 
-  function handleSave(event: FormEvent<HTMLFormElement>) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!authorName.trim() || !content.trim()) return;
-
-    if (editing) {
-      setTestimonials((prev) =>
-        prev.map((t) =>
-          t.id === editing.id
-            ? {
-                ...t,
-                authorName: authorName.trim(),
-                authorRole: authorRole.trim(),
-                content: content.trim(),
-                approvalStatus,
-                published,
-              }
-            : t,
-        ),
-      );
-      showToast('Testimonial Updated', `${authorName.trim()} saved.`);
-    } else {
-      const next: AdminTestimonial = {
-        id: `test-${Date.now()}`,
-        authorName: authorName.trim(),
-        authorRole: authorRole.trim(),
-        content: content.trim(),
-        approvalStatus,
-        published,
-      };
-      setTestimonials((prev) => [next, ...prev]);
-      showToast('Testimonial Added', `${next.authorName} added.`);
+    if (!authorName.trim() || !content.trim()) {
+      setFormError('Author name and testimonial content are required.');
+      return;
     }
-    setFormOpen(false);
+    if (containsUnsafeHtml([authorName, authorRole, content])) {
+      setFormError('HTML tags (< or >) are not permitted.');
+      return;
+    }
+
+    const cleanedAuthor = authorName.trim();
+    setFormError(null);
+    setIsSaving(true);
+    try {
+      if (editing) {
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          testimonials: prev.testimonials.map((t) =>
+            t.id === editing.id
+              ? {
+                  ...t,
+                  authorName: cleanedAuthor,
+                  authorRole: authorRole.trim(),
+                  content: content.trim(),
+                  approvalStatus,
+                  published,
+                }
+              : t,
+          ),
+        }));
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to save testimonial.');
+          return;
+        }
+        showToast(
+          'Testimonial Updated',
+          res.localOnly
+            ? `${cleanedAuthor} saved locally (Local Preview Mode).`
+            : `${cleanedAuthor} saved to Supabase.`,
+        );
+      } else {
+        const next: AdminTestimonial = {
+          id: `test-${Date.now()}`,
+          authorName: cleanedAuthor,
+          authorRole: authorRole.trim(),
+          content: content.trim(),
+          approvalStatus,
+          published,
+        };
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          testimonials: [next, ...prev.testimonials],
+        }));
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to add testimonial.');
+          return;
+        }
+        showToast(
+          'Testimonial Added',
+          res.localOnly
+            ? `${next.authorName} added locally (Local Preview Mode).`
+            : `${next.authorName} saved to Supabase.`,
+        );
+      }
+      setFormOpen(false);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleTogglePublish(t: AdminTestimonial) {
+    const nextPublished = !t.published;
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      testimonials: prev.testimonials.map((item) =>
+        item.id === t.id ? { ...item, published: nextPublished } : item,
+      ),
+    }));
+    if (!res.ok) {
+      showToast('Update Failed', res.error ?? 'Could not update testimonial visibility.', 'warning');
+      return;
+    }
+    showToast(
+      nextPublished ? 'Testimonial Published' : 'Testimonial Hidden',
+      res.localOnly
+        ? `${t.authorName} visibility updated locally (Local Preview Mode).`
+        : `${t.authorName} visibility saved to Supabase.`,
+      'info',
+    );
+  }
+
+  async function handleConfirmDelete(): Promise<boolean> {
+    if (!deleteTarget) return true;
+    const target = deleteTarget;
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      testimonials: prev.testimonials.filter((item) => item.id !== target.id),
+    }));
+    if (!res.ok) {
+      showToast('Delete Failed', res.error ?? 'Could not remove testimonial.', 'warning');
+      return false;
+    }
+    showToast(
+      'Testimonial Deleted',
+      res.localOnly
+        ? 'Entry removed locally (Local Preview Mode).'
+        : 'Entry deleted from Supabase.',
+      'warning',
+    );
+    return true;
   }
 
   return (
@@ -152,18 +235,7 @@ export function AdminTestimonialsPage() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    setTestimonials((prev) =>
-                      prev.map((item) =>
-                        item.id === t.id ? { ...item, published: !item.published } : item,
-                      ),
-                    );
-                    showToast(
-                      t.published ? 'Testimonial Hidden' : 'Testimonial Published',
-                      `${t.authorName} visibility updated.`,
-                      'info',
-                    );
-                  }}
+                  onClick={() => void handleTogglePublish(t)}
                 >
                   {t.published ? (
                     <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -195,7 +267,7 @@ export function AdminTestimonialsPage() {
         onClose={() => setFormOpen(false)}
         title={editing ? 'Edit Testimonial' : 'Add Testimonial'}
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               label="Student / Guardian Name"
@@ -235,12 +307,17 @@ export function AdminTestimonialsPage() {
             />
             <span>Published on public homepage</span>
           </label>
+          {formError && (
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+              {formError}
+            </p>
+          )}
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
             <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              {editing ? 'Save Testimonial' : 'Add Testimonial'}
+            <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+              {isSaving ? 'Saving...' : editing ? 'Save Testimonial' : 'Add Testimonial'}
             </Button>
           </div>
         </form>
@@ -249,11 +326,7 @@ export function AdminTestimonialsPage() {
       <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (!deleteTarget) return;
-          setTestimonials((prev) => prev.filter((item) => item.id !== deleteTarget.id));
-          showToast('Testimonial Deleted', 'Entry removed.', 'warning');
-        }}
+        onConfirm={handleConfirmDelete}
         title="Delete Testimonial"
         message={`Delete testimonial from ${deleteTarget?.authorName ?? ''}?`}
         confirmLabel="Delete"

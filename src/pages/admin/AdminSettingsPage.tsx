@@ -42,7 +42,7 @@ const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
 export function AdminSettingsPage() {
   useDocumentTitle('System Settings');
   const { showToast } = useAdminToast();
-  const { state, updateSiteSettings } = useAcademyState();
+  const { state, persistSiteSettings } = useAcademyState();
   const { isSupabaseMode, user, updateAdminDisplayName } = useAdminAuth();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('academy');
@@ -61,22 +61,6 @@ export function AdminSettingsPage() {
   const [heroMedia, setHeroMedia] = useState(state.siteSettings.heroMedia);
   const [aboutMedia, setAboutMedia] = useState(state.siteSettings.aboutMedia);
   const [ownerMedia, setOwnerMedia] = useState(state.siteSettings.ownerMedia);
-
-  useEffect(() => {
-    setFounderName(state.siteSettings.founderName);
-    setFounderRole(state.siteSettings.founderRole);
-    setLogo(state.siteSettings.logo);
-    setHeroMedia(state.siteSettings.heroMedia);
-    setAboutMedia(state.siteSettings.aboutMedia);
-    setOwnerMedia(state.siteSettings.ownerMedia);
-  }, [
-    state.siteSettings.founderName,
-    state.siteSettings.founderRole,
-    state.siteSettings.logo,
-    state.siteSettings.heroMedia,
-    state.siteSettings.aboutMedia,
-    state.siteSettings.ownerMedia,
-  ]);
 
   const [phone, setPhone] = useState(state.siteSettings.phone);
   const [whatsappUrlOrNumber, setWhatsappUrlOrNumber] = useState(
@@ -106,6 +90,35 @@ export function AdminSettingsPage() {
   const [adminEmail, setAdminEmail] = useState(
     state.siteSettings.adminEmail || user?.email || '',
   );
+
+  useEffect(() => {
+    setAcademyName(state.siteSettings.academyName);
+    setTagline(state.siteSettings.tagline);
+    setFooterBio(state.siteSettings.footerBio);
+    setFounderName(state.siteSettings.founderName);
+    setFounderRole(state.siteSettings.founderRole);
+    setLaunchedNote(state.siteSettings.launchedNote);
+    setShowPublicFees(state.siteSettings.showPublicFees);
+    setLogo(state.siteSettings.logo);
+    setHeroMedia(state.siteSettings.heroMedia);
+    setAboutMedia(state.siteSettings.aboutMedia);
+    setOwnerMedia(state.siteSettings.ownerMedia);
+    setPhone(state.siteSettings.phone);
+    setWhatsappUrlOrNumber(state.siteSettings.whatsappUrlOrNumber);
+    setEmail(state.siteSettings.email);
+    setLocationText(state.siteSettings.locationText);
+    setMapUrl(state.siteSettings.mapUrl);
+    setTrainingHours(state.siteSettings.trainingHours);
+    setFacebookUrl(state.siteSettings.socials.facebook);
+    setInstagramUrl(state.siteSettings.socials.instagram);
+    setYoutubeUrl(state.siteSettings.socials.youtube);
+    setTiktokUrl(state.siteSettings.socials.tiktok);
+    setSeoTitle(state.siteSettings.seoTitle);
+    setSeoDescription(state.siteSettings.seoDescription);
+    setNotifyApplications(state.siteSettings.notifyApplications);
+    setNotifyFees(state.siteSettings.notifyFees);
+    setAdminEmail(state.siteSettings.adminEmail || user?.email || '');
+  }, [state.siteSettings, user?.email]);
 
   useEffect(() => {
     if (user?.displayName) {
@@ -165,9 +178,9 @@ export function AdminSettingsPage() {
     const trimmedDisplayName = adminDisplayName.trim();
     const resolvedDisplayName = trimmedDisplayName || 'Academy Administrator';
 
-    if (activeTab === 'profile') {
-      setIsSaving(true);
-      try {
+    setIsSaving(true);
+    try {
+      if (activeTab === 'profile') {
         const profileRes = await updateAdminDisplayName(trimmedDisplayName);
         if (!profileRes.ok) {
           setValidationError(
@@ -175,52 +188,61 @@ export function AdminSettingsPage() {
           );
           return;
         }
-      } finally {
-        setIsSaving(false);
       }
+
+      const res = await persistSiteSettings((prev) => ({
+        ...prev,
+        academyName: academyName.trim() || prev.academyName,
+        tagline: tagline.trim() || prev.tagline,
+        footerBio: footerBio.trim(),
+        founderName: founderName.trim(),
+        founderRole: founderRole.trim(),
+        launchedNote: launchedNote.trim(),
+        showPublicFees,
+        ...(activeTab === 'logo'
+          ? {
+              logo,
+              heroMedia,
+              aboutMedia,
+              ownerMedia,
+            }
+          : {}),
+        phone: phone.trim(),
+        whatsappUrlOrNumber: whatsappUrlOrNumber.trim(),
+        email: email.trim(),
+        locationText: locationText.trim() || 'Sabzazar, Lahore, Pakistan',
+        mapUrl: mapUrl.trim(),
+        trainingHours: trainingHours.trim(),
+        socials: {
+          facebook: facebookUrl.trim(),
+          instagram: instagramUrl.trim(),
+          youtube: youtubeUrl.trim(),
+          tiktok: tiktokUrl.trim(),
+        },
+        seoTitle: seoTitle.trim(),
+        seoDescription: seoDescription.trim(),
+        notifyApplications,
+        notifyFees,
+        adminDisplayName: resolvedDisplayName,
+        adminEmail: adminEmail.trim(),
+      }));
+
+      if (!res.ok) {
+        setValidationError(res.error ?? 'Failed to save settings to Supabase.');
+        showToast('Save Failed', res.error ?? 'Could not save settings.', 'warning');
+        return;
+      }
+
+      const tabLabel = SETTINGS_TABS.find((t) => t.id === activeTab)?.label ?? 'Settings';
+      showToast(
+        'Settings Saved',
+        res.localOnly
+          ? `Updated "${tabLabel}" locally (Local Preview Mode — not synced to Supabase).`
+          : `Saved "${tabLabel}" to Supabase.`,
+      );
+    } finally {
+      setIsSaving(false);
     }
-
-    updateSiteSettings((prev) => ({
-      ...prev,
-      academyName: academyName.trim() || prev.academyName,
-      tagline: tagline.trim() || prev.tagline,
-      footerBio: footerBio.trim(),
-      founderName: founderName.trim(),
-      founderRole: founderRole.trim(),
-      launchedNote: launchedNote.trim(),
-      showPublicFees,
-      ...(activeTab === 'logo'
-        ? {
-            logo,
-            heroMedia,
-            aboutMedia,
-            ownerMedia,
-          }
-        : {}),
-      phone: phone.trim(),
-      whatsappUrlOrNumber: whatsappUrlOrNumber.trim(),
-      email: email.trim(),
-      locationText: locationText.trim() || 'Sabzazar, Lahore, Pakistan',
-      mapUrl: mapUrl.trim(),
-      trainingHours: trainingHours.trim(),
-      socials: {
-        facebook: facebookUrl.trim(),
-        instagram: instagramUrl.trim(),
-        youtube: youtubeUrl.trim(),
-        tiktok: tiktokUrl.trim(),
-      },
-      seoTitle: seoTitle.trim(),
-      seoDescription: seoDescription.trim(),
-      notifyApplications,
-      notifyFees,
-      adminDisplayName: resolvedDisplayName,
-      adminEmail: adminEmail.trim(),
-    }));
-
-    showToast(
-      'Settings Saved',
-      `Updated "${SETTINGS_TABS.find((t) => t.id === activeTab)?.label ?? 'Settings'}" across the website.`,
-    );
   }
 
   return (
@@ -255,7 +277,7 @@ export function AdminSettingsPage() {
         </Card>
 
         <Card padding="lg" className="lg:col-span-9">
-          <form onSubmit={handleSaveSettings} className="space-y-5">
+          <form onSubmit={(e) => void handleSaveSettings(e)} className="space-y-5">
             {activeTab === 'academy' && (
               <div className="space-y-4">
                 <h2 className="text-base font-bold text-[#07152C] dark:text-white">

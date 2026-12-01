@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Database, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { isValidUuid } from '@/src/services/supabaseAcademyService';
@@ -47,10 +47,15 @@ export function AdminBatchesPage() {
   const [timingPlaceholder, setTimingPlaceholder] = useState('');
   const [status, setStatus] = useState<BatchStatus>('Open');
   const [formError, setFormError] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   function isLocalOnlyBatch(batch: AdminBatch): boolean {
     return isBackendConnected && (!isValidUuid(batch.id) || batch.isDatabaseBacked === false);
+  }
+
+  function getAssignedStudentIds(batchId: string): string[] {
+    return state.students.filter((s) => s.batchId === batchId).map((s) => s.id);
   }
 
   function openCreate() {
@@ -111,7 +116,11 @@ export function AdminBatchesPage() {
       }
       showToast(
         editing ? 'Batch Updated' : 'Batch Created',
-        editing ? `${trimmedName} saved.` : `${trimmedName} created.`,
+        res.localOnly
+          ? `${trimmedName} saved locally (Local Preview Mode).`
+          : editing
+            ? `${trimmedName} saved to Supabase.`
+            : `${trimmedName} created in Supabase.`,
       );
       setFormOpen(false);
     } finally {
@@ -119,77 +128,39 @@ export function AdminBatchesPage() {
     }
   }
 
-  async function handleSyncLocalBatchToDb(batch: AdminBatch) {
-    setIsSaving(true);
-    try {
-      const res = await saveBatch(
-        {
-          name: batch.name,
-          programTitle: batch.programTitle,
-          coachId: batch.coachId,
-          coachName: batch.coachName,
-          capacity: batch.capacity,
-          assignedStudentIds: batch.assignedStudentIds,
-          timingPlaceholder: batch.timingPlaceholder,
-          status: batch.status,
-        },
-        batch.id,
-      );
-      if (!res.ok) {
-        showToast('Save to Database Failed', res.error ?? 'Could not save batch to Supabase.', 'warning');
-        return;
-      }
-      showToast('Batch Saved to Database', `${batch.name} now has a saved Supabase batch UUID.`);
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
   function openStudentAssignment(batch: AdminBatch) {
+    if (isLocalOnlyBatch(batch)) {
+      showToast(
+        'Save Batch in Database First',
+        `"${batch.name}" is local-only without a Supabase UUID. Edit and save this batch first before assigning students.`,
+        'warning',
+      );
+      return;
+    }
+    setAssignError(null);
     setAssigningBatch(batch);
-    setSelectedStudentIds(batch.assignedStudentIds);
+    setSelectedStudentIds(getAssignedStudentIds(batch.id));
   }
 
   async function handleSaveAssignedStudents() {
     if (!assigningBatch) return;
     if (isLocalOnlyBatch(assigningBatch)) {
-      showToast(
-        'Save Batch First',
-        `Save "${assigningBatch.name}" to the database before assigning students to it.`,
-        'warning',
+      setAssignError(
+        `Cannot assign students to "${assigningBatch.name}" because it is local-only without a saved Supabase UUID. Edit and save this batch first.`,
       );
       return;
     }
 
+    setAssignError(null);
     const assignedSet = new Set(selectedStudentIds);
     setIsSaving(true);
     try {
-      const res = await saveBatch(
-        {
-          name: assigningBatch.name,
-          programTitle: assigningBatch.programTitle,
-          coachId: assigningBatch.coachId,
-          coachName: assigningBatch.coachName,
-          capacity: assigningBatch.capacity,
-          assignedStudentIds: selectedStudentIds,
-          timingPlaceholder: assigningBatch.timingPlaceholder,
-          status:
-            selectedStudentIds.length >= assigningBatch.capacity ? 'Full' : assigningBatch.status,
-        },
-        assigningBatch.id,
-      );
-      if (!res.ok || !res.data) {
-        showToast('Roster Update Failed', res.error ?? 'Could not update batch roster.', 'warning');
-        return;
-      }
-      const savedBatch = res.data;
-
       if (isBackendConnected) {
         for (const stu of state.students) {
           const shouldAssign = assignedSet.has(stu.id);
-          const wasAssigned = stu.batchId === assigningBatch.id || stu.batchId === savedBatch.id;
+          const wasAssigned = stu.batchId === assigningBatch.id;
           if (shouldAssign && !wasAssigned) {
-            await saveStudent(
+            const stuRes = await saveStudent(
               {
                 studentCode: stu.studentCode,
                 fullName: stu.fullName,
@@ -197,16 +168,20 @@ export function AdminBatchesPage() {
                 contactPlaceholder: stu.contactPlaceholder,
                 guardianName: stu.guardianName,
                 program: stu.program,
-                batchId: savedBatch.id,
-                batchName: savedBatch.name,
+                batchId: assigningBatch.id,
+                batchName: assigningBatch.name,
                 status: stu.status,
                 attendanceRate: stu.attendanceRate,
                 notes: stu.notes,
               },
               stu.id,
             );
+            if (!stuRes.ok) {
+              setAssignError(stuRes.error ?? `Failed to assign ${stu.fullName} to batch.`);
+              return;
+            }
           } else if (!shouldAssign && wasAssigned) {
-            await saveStudent(
+            const stuRes = await saveStudent(
               {
                 studentCode: stu.studentCode,
                 fullName: stu.fullName,
@@ -222,13 +197,17 @@ export function AdminBatchesPage() {
               },
               stu.id,
             );
+            if (!stuRes.ok) {
+              setAssignError(stuRes.error ?? `Failed to unassign ${stu.fullName} from batch.`);
+              return;
+            }
           }
         }
       } else {
         setStudents((prev) =>
           prev.map((stu) => {
             if (assignedSet.has(stu.id)) {
-              return { ...stu, batchId: savedBatch.id, batchName: savedBatch.name };
+              return { ...stu, batchId: assigningBatch.id, batchName: assigningBatch.name };
             }
             if (stu.batchId === assigningBatch.id) {
               return { ...stu, batchId: '', batchName: 'Unassigned' };
@@ -238,9 +217,33 @@ export function AdminBatchesPage() {
         );
       }
 
+      const nextStatus: BatchStatus =
+        selectedStudentIds.length >= assigningBatch.capacity ? 'Full' : assigningBatch.status;
+      if (nextStatus !== assigningBatch.status) {
+        const statusRes = await saveBatch(
+          {
+            name: assigningBatch.name,
+            programTitle: assigningBatch.programTitle,
+            coachId: assigningBatch.coachId,
+            coachName: assigningBatch.coachName,
+            capacity: assigningBatch.capacity,
+            assignedStudentIds: selectedStudentIds,
+            timingPlaceholder: assigningBatch.timingPlaceholder,
+            status: nextStatus,
+          },
+          assigningBatch.id,
+        );
+        if (!statusRes.ok) {
+          setAssignError(statusRes.error ?? 'Roster updated, but batch status update failed.');
+          return;
+        }
+      }
+
       showToast(
         'Batch Roster Updated',
-        `${selectedStudentIds.length} student(s) assigned to ${savedBatch.name}.`,
+        isBackendConnected
+          ? `${selectedStudentIds.length} student(s) assigned to ${assigningBatch.name} in Supabase.`
+          : `${selectedStudentIds.length} student(s) assigned locally (Local Preview Mode).`,
       );
       setAssigningBatch(null);
     } finally {
@@ -277,9 +280,10 @@ export function AdminBatchesPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:items-start">
           {state.batches.map((batch) => {
+            const assignedIds = getAssignedStudentIds(batch.id);
             const fillPct = Math.min(
               100,
-              Math.round((batch.assignedStudentIds.length / Math.max(1, batch.capacity)) * 100),
+              Math.round((assignedIds.length / Math.max(1, batch.capacity)) * 100),
             );
             const localOnly = isLocalOnlyBatch(batch);
 
@@ -303,7 +307,7 @@ export function AdminBatchesPage() {
                 {localOnly && (
                   <p className="rounded-[10px] border border-[#D5A52B]/40 bg-[#D5A52B]/10 px-3 py-2 text-xs text-[#07152C] dark:text-[#F0CB65]">
                     This batch exists only in local preview/settings and does not have a saved Supabase
-                    batch UUID yet. Save it to the database before enrolling students into it.
+                    batch UUID yet. Click Edit and save this batch to persist it to Supabase before assigning or enrolling students.
                   </p>
                 )}
 
@@ -328,7 +332,7 @@ export function AdminBatchesPage() {
                       Capacity Utilization
                     </span>
                     <span className="font-mono font-bold text-[#07152C] dark:text-[#D5A52B] tabular-nums">
-                      {batch.assignedStudentIds.length} / {batch.capacity} ({fillPct}%)
+                      {assignedIds.length} / {batch.capacity} ({fillPct}%)
                     </span>
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0] dark:bg-[#07152C]">
@@ -340,22 +344,12 @@ export function AdminBatchesPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E2E8F0] pt-3 dark:border-white/10">
-                  {localOnly && (
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      disabled={isSaving}
-                      onClick={() => void handleSyncLocalBatchToDb(batch)}
-                    >
-                      <Database className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Save to DB</span>
-                    </Button>
-                  )}
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
+                    disabled={localOnly}
+                    title={localOnly ? 'Edit and save this batch to Supabase first' : undefined}
                     onClick={() => openStudentAssignment(batch)}
                   >
                     <Users className="h-3.5 w-3.5" aria-hidden="true" />
@@ -501,6 +495,11 @@ export function AdminBatchesPage() {
               })}
             </div>
           )}
+          {assignError && (
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+              {assignError}
+            </p>
+          )}
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
             <Button
               type="button"
@@ -526,16 +525,22 @@ export function AdminBatchesPage() {
       <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (!deleteTarget) return;
+        onConfirm={async () => {
+          if (!deleteTarget) return true;
           const target = deleteTarget;
-          void removeBatch(target.id).then((res) => {
-            if (res.ok) {
-              showToast('Batch Deleted', `${target.name} removed.`, 'warning');
-            } else {
-              showToast('Delete Failed', res.error ?? 'Could not remove batch.', 'warning');
-            }
-          });
+          const res = await removeBatch(target.id);
+          if (!res.ok) {
+            showToast('Delete Failed', res.error ?? 'Could not remove batch.', 'warning');
+            return false;
+          }
+          showToast(
+            'Batch Deleted',
+            res.localOnly
+              ? `${target.name} removed locally (Local Preview Mode).`
+              : `${target.name} removed from Supabase.`,
+            'warning',
+          );
+          return true;
         }}
         title="Delete Training Batch"
         message={`Delete batch "${deleteTarget?.name ?? ''}"? Enrolled student records will remain intact.`}

@@ -28,7 +28,7 @@ import { Textarea } from '@/src/components/ui/Textarea';
 export function AdminMaintenancePage() {
   useDocumentTitle('Maintenance Mode');
   const { showToast } = useAdminToast();
-  const { state, updateSiteSettings } = useAcademyState();
+  const { state, persistSiteSettings } = useAcademyState();
   const { siteSettings } = state;
 
   const [enabled, setEnabled] = useState(siteSettings.maintenance.enabled);
@@ -44,13 +44,14 @@ export function AdminMaintenancePage() {
     siteSettings.maintenance.backgroundMedia,
   );
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const previewPhone = contactPhone.trim() || siteSettings.phone.trim();
   const previewEmail = contactEmail.trim() || siteSettings.email.trim();
   const previewWhatsapp = whatsapp.trim() || siteSettings.whatsappUrlOrNumber.trim();
   const crestSrc = siteSettings.logo.src || OFFICIAL_LOGO_CONFIG.src;
 
-  function persistMaintenance(nextEnabled: boolean, triggerToast = true) {
+  async function persistMaintenance(nextEnabled: boolean, triggerToast = true): Promise<boolean> {
     setValidationError(null);
     if (
       containsUnsafeHtml([
@@ -65,42 +66,63 @@ export function AdminMaintenancePage() {
       setValidationError(
         'HTML tags (< or >) are blocked for security. Enter plain text or valid URLs only.',
       );
-      return;
+      return false;
     }
 
-    updateSiteSettings((prev) => ({
-      ...prev,
-      maintenance: {
-        enabled: nextEnabled,
-        heading: heading.trim() || "We're Under Maintenance",
-        message: message.trim() || prev.maintenance.message,
-        reopeningDateTime: reopeningDateTime.trim(),
-        contactPhone: contactPhone.trim(),
-        contactEmail: contactEmail.trim(),
-        whatsapp: whatsapp.trim(),
-        backgroundMedia,
-      },
-    }));
+    setIsSaving(true);
+    try {
+      const res = await persistSiteSettings((prev) => ({
+        ...prev,
+        maintenance: {
+          enabled: nextEnabled,
+          heading: heading.trim() || "We're Under Maintenance",
+          message: message.trim() || prev.maintenance.message,
+          reopeningDateTime: reopeningDateTime.trim(),
+          contactPhone: contactPhone.trim(),
+          contactEmail: contactEmail.trim(),
+          whatsapp: whatsapp.trim(),
+          backgroundMedia,
+        },
+      }));
 
-    if (triggerToast) {
-      showToast(
-        nextEnabled ? 'Maintenance Mode Enabled' : 'Maintenance Settings Saved',
-        nextEnabled
-          ? 'Public routes now display the maintenance notice. Admin portal access remains active.'
-          : 'Public website remains live and accessible.',
-      );
+      if (!res.ok) {
+        const errMsg = res.error ?? 'Failed to save maintenance settings to Supabase.';
+        setValidationError(errMsg);
+        showToast('Save Failed', errMsg, 'warning');
+        return false;
+      }
+
+      if (triggerToast) {
+        const suffix = res.localOnly
+          ? ' Saved locally (Local Preview Mode — not synced to Supabase).'
+          : ' Saved to Supabase.';
+        showToast(
+          nextEnabled ? 'Maintenance Mode Enabled' : 'Maintenance Settings Saved',
+          (nextEnabled
+            ? 'Public routes now display the maintenance notice. Admin portal access remains active.'
+            : 'Public website remains live and accessible.') + suffix,
+        );
+      }
+      return true;
+    } finally {
+      setIsSaving(false);
     }
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    persistMaintenance(enabled, true);
+    await persistMaintenance(enabled, true);
   }
 
-  function handleQuickToggle() {
+  async function handleQuickToggle() {
+    if (isSaving) return;
+    const prevEnabled = enabled;
     const next = !enabled;
     setEnabled(next);
-    persistMaintenance(next, true);
+    const ok = await persistMaintenance(next, true);
+    if (!ok) {
+      setEnabled(prevEnabled);
+    }
   }
 
   return (
@@ -125,7 +147,7 @@ export function AdminMaintenancePage() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
         {/* Left Form Controls */}
         <Card padding="lg" className="lg:col-span-7 space-y-5">
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
             {/* Enable / Disable Bar */}
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-[14px] border border-[#E2E8F0] bg-[#F5F7FA] p-4 dark:border-white/10 dark:bg-[#07152C]">
               <div className="flex items-start gap-3">
@@ -146,8 +168,9 @@ export function AdminMaintenancePage() {
                 type="button"
                 role="switch"
                 aria-checked={enabled}
-                onClick={handleQuickToggle}
-                className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                disabled={isSaving}
+                onClick={() => void handleQuickToggle()}
+                className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-60 ${
                   enabled
                     ? 'border-[#D5A52B] bg-[#D5A52B]'
                     : 'border-[#CBD5E1] bg-[#CBD5E1] dark:border-white/20 dark:bg-[#162B4D]'
@@ -249,9 +272,9 @@ export function AdminMaintenancePage() {
                 <Eye className="h-4 w-4" aria-hidden="true" />
                 <span>Preview Page</span>
               </Button>
-              <Button type="submit" variant="primary" size="sm">
+              <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
                 <Save className="h-4 w-4" aria-hidden="true" />
-                <span>Save Settings</span>
+                <span>{isSaving ? 'Saving...' : 'Save Settings'}</span>
               </Button>
             </div>
           </form>

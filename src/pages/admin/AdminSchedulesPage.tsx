@@ -20,12 +20,13 @@ import { Select } from '@/src/components/ui/Select';
 export function AdminSchedulesPage() {
   useDocumentTitle('Schedule Management');
   const { showToast } = useAdminToast();
-  const { state, setSchedules } = useAcademyState();
+  const { state, persistCmsUpdate } = useAcademyState();
 
   const [viewMode, setViewMode] = useState<'calendar' | 'list'>('calendar');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdminScheduleItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminScheduleItem | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [day, setDay] = useState<ScheduleDay>('Monday');
   const [timePlaceholder, setTimePlaceholder] = useState('');
@@ -56,7 +57,7 @@ export function AdminSchedulesPage() {
     setFormOpen(true);
   }
 
-  function handleSave(event: FormEvent<HTMLFormElement>) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!timePlaceholder.trim()) {
       setFormError('Session timing is required.');
@@ -70,39 +71,88 @@ export function AdminSchedulesPage() {
     const batchName = batch?.name ?? 'General Training Group';
     const programTitle = batch?.programTitle ?? (state.programs[0]?.title ?? 'Training Session');
 
-    if (editing) {
-      setSchedules((prev) =>
-        prev.map((s) =>
-          s.id === editing.id
-            ? {
-                ...s,
-                day,
-                timePlaceholder: timePlaceholder.trim(),
-                batchId,
-                batchName,
-                coachName: coachName.trim() || 'To Be Assigned',
-                programTitle,
-                groundZone: groundZone.trim() || 'Main Ground',
-              }
-            : s,
-        ),
-      );
-      showToast('Schedule Updated', `${day} session updated.`);
-    } else {
-      const next: AdminScheduleItem = {
-        id: `sch-${Date.now()}`,
-        day,
-        timePlaceholder: timePlaceholder.trim(),
-        batchId,
-        batchName,
-        coachName: coachName.trim() || 'To Be Assigned',
-        programTitle,
-        groundZone: groundZone.trim() || 'Main Ground',
-      };
-      setSchedules((prev) => [...prev, next]);
-      showToast('Schedule Slot Added', `${day} training slot created.`);
+    setFormError(null);
+    setIsSaving(true);
+    try {
+      if (editing) {
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          schedules: prev.schedules.map((s) =>
+            s.id === editing.id
+              ? {
+                  ...s,
+                  day,
+                  timePlaceholder: timePlaceholder.trim(),
+                  batchId,
+                  batchName,
+                  coachName: coachName.trim() || 'To Be Assigned',
+                  programTitle,
+                  groundZone: groundZone.trim() || 'Main Ground',
+                }
+              : s,
+          ),
+        }));
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to update schedule slot.');
+          return;
+        }
+        showToast(
+          'Schedule Updated',
+          res.localOnly
+            ? `${day} session updated locally (Local Preview Mode).`
+            : `${day} session saved to Supabase.`,
+        );
+      } else {
+        const next: AdminScheduleItem = {
+          id: `sch-${Date.now()}`,
+          day,
+          timePlaceholder: timePlaceholder.trim(),
+          batchId,
+          batchName,
+          coachName: coachName.trim() || 'To Be Assigned',
+          programTitle,
+          groundZone: groundZone.trim() || 'Main Ground',
+        };
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          schedules: [...prev.schedules, next],
+        }));
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to save schedule slot.');
+          return;
+        }
+        showToast(
+          'Schedule Slot Added',
+          res.localOnly
+            ? `${day} training slot created locally (Local Preview Mode).`
+            : `${day} training slot saved to Supabase.`,
+        );
+      }
+      setFormOpen(false);
+    } finally {
+      setIsSaving(false);
     }
-    setFormOpen(false);
+  }
+
+  async function handleConfirmDelete(): Promise<boolean> {
+    if (!deleteTarget) return true;
+    const target = deleteTarget;
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      schedules: prev.schedules.filter((s) => s.id !== target.id),
+    }));
+    if (!res.ok) {
+      showToast('Delete Failed', res.error ?? 'Could not remove schedule slot.', 'warning');
+      return false;
+    }
+    showToast(
+      'Schedule Slot Deleted',
+      res.localOnly
+        ? 'Session removed locally (Local Preview Mode).'
+        : 'Session removed from Supabase.',
+      'warning',
+    );
+    return true;
   }
 
   return (
@@ -300,7 +350,7 @@ export function AdminSchedulesPage() {
         onClose={() => setFormOpen(false)}
         title={editing ? 'Edit Schedule Slot' : 'Add Schedule Slot'}
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Training Day"
@@ -350,7 +400,7 @@ export function AdminSchedulesPage() {
             placeholder="e.g. Sabzazar Ground — Practice Lanes"
           />
           {formError && (
-            <p className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
               {formError}
             </p>
           )}
@@ -358,8 +408,8 @@ export function AdminSchedulesPage() {
             <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              {editing ? 'Save Slot' : 'Add Slot'}
+            <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+              {isSaving ? 'Saving...' : editing ? 'Save Slot' : 'Add Slot'}
             </Button>
           </div>
         </form>
@@ -368,11 +418,7 @@ export function AdminSchedulesPage() {
       <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (!deleteTarget) return;
-          setSchedules((prev) => prev.filter((s) => s.id !== deleteTarget.id));
-          showToast('Schedule Slot Deleted', 'Session removed from weekly calendar.', 'warning');
-        }}
+        onConfirm={handleConfirmDelete}
         title="Delete Schedule Slot"
         message={`Remove ${deleteTarget?.day ?? ''} (${deleteTarget?.timePlaceholder ?? ''}) from the schedule?`}
         confirmLabel="Remove Slot"

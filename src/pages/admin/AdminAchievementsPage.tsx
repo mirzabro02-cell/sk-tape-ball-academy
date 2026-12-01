@@ -5,6 +5,7 @@ import { ADMIN_IMAGE_ASSETS } from '@/src/assets/branding';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import type { AdminAchievement } from '@/src/types/admin';
 import { createManagedMedia, type ManagedMediaValue } from '@/src/types/media';
+import { containsUnsafeHtml } from '@/src/utils/validation';
 import {
   AdminConfirmDialog,
   AdminEmptyState,
@@ -23,12 +24,14 @@ import { Textarea } from '@/src/components/ui/Textarea';
 export function AdminAchievementsPage() {
   useDocumentTitle('Achievements Management');
   const { showToast } = useAdminToast();
-  const { state, setAchievements } = useAcademyState();
+  const { state, persistCmsUpdate } = useAcademyState();
 
   const items = state.achievements;
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdminAchievement | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminAchievement | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [title, setTitle] = useState('');
   const [playerName, setPlayerName] = useState('');
@@ -47,6 +50,7 @@ export function AdminAchievementsPage() {
     setDescription('');
     setMediaValue(createManagedMedia(null));
     setPublished(true);
+    setFormError(null);
     setFormOpen(true);
   }
 
@@ -59,50 +63,129 @@ export function AdminAchievementsPage() {
     setDescription(item.description);
     setMediaValue(createManagedMedia(item.imagePath, item.imageTransform));
     setPublished(item.published);
+    setFormError(null);
     setFormOpen(true);
   }
 
-  function handleSave(event: FormEvent<HTMLFormElement>) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!title.trim() || !description.trim()) return;
+    if (!title.trim() || !description.trim()) {
+      setFormError('Achievement title and description are required.');
+      return;
+    }
+    if (containsUnsafeHtml([title, playerName, category, datePlaceholder, description])) {
+      setFormError('HTML tags (< or >) are not permitted.');
+      return;
+    }
 
     const imagePath = mediaValue.src || '';
+    const cleanedTitle = title.trim();
 
-    if (editing) {
-      setAchievements((prev) =>
-        prev.map((i) =>
-          i.id === editing.id
-            ? {
-                ...i,
-                title: title.trim(),
-                playerName: playerName.trim(),
-                category: category.trim(),
-                datePlaceholder: datePlaceholder.trim(),
-                description: description.trim(),
-                imagePath,
-                imageTransform: mediaValue.transform,
-                published,
-              }
-            : i,
-        ),
-      );
-      showToast('Achievement Updated', `${title.trim()} saved.`);
-    } else {
-      const next: AdminAchievement = {
-        id: `ach-${Date.now()}`,
-        title: title.trim(),
-        playerName: playerName.trim(),
-        category: category.trim(),
-        datePlaceholder: datePlaceholder.trim(),
-        description: description.trim(),
-        imagePath,
-        imageTransform: mediaValue.transform,
-        published,
-      };
-      setAchievements((prev) => [next, ...prev]);
-      showToast('Achievement Added', `${next.title} created.`);
+    setFormError(null);
+    setIsSaving(true);
+    try {
+      if (editing) {
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          achievements: prev.achievements.map((i) =>
+            i.id === editing.id
+              ? {
+                  ...i,
+                  title: cleanedTitle,
+                  playerName: playerName.trim(),
+                  category: category.trim(),
+                  datePlaceholder: datePlaceholder.trim(),
+                  description: description.trim(),
+                  imagePath,
+                  imageTransform: mediaValue.transform,
+                  published,
+                }
+              : i,
+          ),
+        }));
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to save achievement.');
+          return;
+        }
+        showToast(
+          'Achievement Updated',
+          res.localOnly
+            ? `${cleanedTitle} saved locally (Local Preview Mode).`
+            : `${cleanedTitle} saved to Supabase.`,
+        );
+      } else {
+        const next: AdminAchievement = {
+          id: `ach-${Date.now()}`,
+          title: cleanedTitle,
+          playerName: playerName.trim(),
+          category: category.trim(),
+          datePlaceholder: datePlaceholder.trim(),
+          description: description.trim(),
+          imagePath,
+          imageTransform: mediaValue.transform,
+          published,
+        };
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          achievements: [next, ...prev.achievements],
+        }));
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to create achievement.');
+          return;
+        }
+        showToast(
+          'Achievement Added',
+          res.localOnly
+            ? `${next.title} created locally (Local Preview Mode).`
+            : `${next.title} saved to Supabase.`,
+        );
+      }
+      setFormOpen(false);
+    } finally {
+      setIsSaving(false);
     }
-    setFormOpen(false);
+  }
+
+  async function handleTogglePublish(item: AdminAchievement) {
+    const nextPublished = !item.published;
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      achievements: prev.achievements.map((i) =>
+        i.id === item.id ? { ...i, published: nextPublished } : i,
+      ),
+    }));
+    if (!res.ok) {
+      showToast('Update Failed', res.error ?? 'Could not update achievement visibility.', 'warning');
+      return;
+    }
+    showToast(
+      nextPublished ? 'Achievement Published' : 'Achievement Hidden',
+      res.localOnly
+        ? `${item.title} updated locally (Local Preview Mode).`
+        : `${item.title} visibility saved to Supabase.`,
+      'info',
+    );
+  }
+
+  async function handleConfirmDelete(): Promise<boolean> {
+    if (!deleteTarget) return true;
+    const target = deleteTarget;
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      achievements: prev.achievements.filter((i) => i.id !== target.id),
+    }));
+    if (!res.ok) {
+      showToast('Delete Failed', res.error ?? 'Could not delete achievement.', 'warning');
+      return false;
+    }
+    showToast(
+      'Achievement Removed',
+      res.localOnly
+        ? `${target.title} deleted locally (Local Preview Mode).`
+        : `${target.title} deleted from Supabase.`,
+      'warning',
+    );
+    return true;
   }
 
   return (
@@ -187,13 +270,7 @@ export function AdminAchievementsPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() =>
-                      setAchievements((prev) =>
-                        prev.map((i) =>
-                          i.id === item.id ? { ...i, published: !i.published } : i,
-                        ),
-                      )
-                    }
+                    onClick={() => void handleTogglePublish(item)}
                   >
                     {item.published ? (
                       <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -219,7 +296,7 @@ export function AdminAchievementsPage() {
         title={editing ? 'Edit Achievement' : 'Add Achievement'}
         maxWidth="xl"
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <ImageManager
             label="Achievement Photo (Optional)"
             value={mediaValue}
@@ -267,12 +344,17 @@ export function AdminAchievementsPage() {
             />
             <span>Publish on public Achievements showcase</span>
           </label>
+          {formError && (
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+              {formError}
+            </p>
+          )}
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
             <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              {editing ? 'Save Achievement' : 'Create Achievement'}
+            <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+              {isSaving ? 'Saving...' : editing ? 'Save Achievement' : 'Create Achievement'}
             </Button>
           </div>
         </form>
@@ -281,11 +363,7 @@ export function AdminAchievementsPage() {
       <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (!deleteTarget) return;
-          setAchievements((prev) => prev.filter((i) => i.id !== deleteTarget.id));
-          showToast('Achievement Removed', `${deleteTarget.title} deleted.`, 'warning');
-        }}
+        onConfirm={handleConfirmDelete}
         title="Remove Achievement"
         message={`Delete "${deleteTarget?.title ?? ''}"?`}
         confirmLabel="Delete"

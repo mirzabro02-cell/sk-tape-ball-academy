@@ -265,3 +265,12 @@ export interface AdminNotification {
   unread: boolean;
   route: string;
 }
+
+export interface AdminAttendanceLog {
+  id: string;
+  date: string;
+  batchId: string;
+  batchName: string;
+  summary: string;
+}
+

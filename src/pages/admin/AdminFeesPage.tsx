@@ -1,11 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { CreditCard, Plus, Trash2 } from 'lucide-react';
+import { CreditCard, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import type {
   AdminFeePackage,
   AdminFeeRecord,
-  AdminPaymentHistoryItem,
   FeePaymentStatus,
 } from '@/src/types/admin';
 import { AdminDonutBreakdown } from '@/src/components/admin/AdminCharts';
@@ -34,13 +33,15 @@ const FEE_BADGE: Record<FeePaymentStatus, 'success' | 'warning' | 'danger'> = {
 export function AdminFeesPage() {
   useDocumentTitle('Fees Management');
   const { showToast } = useAdminToast();
-  const { state, setFeePackages, setFeeRecords, setPaymentHistory } = useAcademyState();
+  const { state, saveFeePackage, removeFeePackage, saveFeeRecord, logFeePayment } =
+    useAcademyState();
 
   const [statusFilter, setStatusFilter] = useState<'All' | FeePaymentStatus>('All');
   const [packageModalOpen, setPackageModalOpen] = useState(false);
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [deletePkgTarget, setDeletePkgTarget] = useState<AdminFeePackage | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Fee Package Form
   const [pkgName, setPkgName] = useState('');
@@ -57,6 +58,17 @@ export function AdminFeesPage() {
   const [invAmount, setInvAmount] = useState('');
   const [invDueDate, setInvDueDate] = useState('');
   const [invError, setInvError] = useState<string | null>(null);
+
+  // Edit Fee Record Form
+  const [editingRecord, setEditingRecord] = useState<AdminFeeRecord | null>(null);
+  const [editProgram, setEditProgram] = useState('');
+  const [editPackageName, setEditPackageName] = useState('');
+  const [editAmount, setEditAmount] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editStatus, setEditStatus] = useState<FeePaymentStatus>('Pending');
+  const [editLastPaymentNote, setEditLastPaymentNote] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [paidConfirmOpen, setPaidConfirmOpen] = useState(false);
 
   // Payment Entry Form
   const [selectedRecordId, setSelectedRecordId] = useState('');
@@ -78,7 +90,15 @@ export function AdminFeesPage() {
     return state.feeRecords.filter((r) => r.status === statusFilter);
   }, [state.feeRecords, statusFilter]);
 
-  function handleSavePackage(event: FormEvent<HTMLFormElement>) {
+  const editProgramOptions = useMemo(() => {
+    const titles = state.programs.map((p) => p.title);
+    if (editProgram && !titles.includes(editProgram)) {
+      return [editProgram, ...titles];
+    }
+    return titles;
+  }, [state.programs, editProgram]);
+
+  async function handleSavePackage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!pkgName.trim() || !pkgAmount.trim()) {
       setPkgError('Package title and fee amount are required.');
@@ -89,51 +109,157 @@ export function AdminFeesPage() {
       return;
     }
     setPkgError(null);
-    const item: AdminFeePackage = {
-      id: `pkg-${Date.now()}`,
-      name: pkgName.trim(),
-      programScope: pkgScope.trim(),
-      billingCycle: pkgCycle.trim(),
-      amountPlaceholder: pkgAmount.trim(),
-      status: pkgStatus,
-    };
-    setFeePackages((prev) => [item, ...prev]);
-    showToast('Fee Package Created', `${item.name} saved.`);
-    setPkgName('');
-    setPkgAmount('');
-    setPackageModalOpen(false);
+    setIsSaving(true);
+    try {
+      const res = await saveFeePackage({
+        name: pkgName.trim(),
+        programScope: pkgScope.trim(),
+        billingCycle: pkgCycle.trim(),
+        amountPlaceholder: pkgAmount.trim(),
+        status: pkgStatus,
+      });
+      if (!res.ok || !res.data) {
+        setPkgError(res.error ?? 'Failed to save fee package.');
+        return;
+      }
+      showToast(
+        'Fee Package Created',
+        res.localOnly
+          ? `${res.data.name} saved locally (Local Preview Mode).`
+          : `${res.data.name} saved to Supabase.`,
+      );
+      setPkgName('');
+      setPkgAmount('');
+      setPackageModalOpen(false);
+    } finally {
+      setIsSaving(false);
+    }
   }
 
-  function handleCreateInvoice(event: FormEvent<HTMLFormElement>) {
+  async function handleCreateInvoice(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!invStudentName.trim() || !invAmount.trim()) {
       setInvError('Student full name and invoice amount are required.');
       return;
     }
-    if (containsUnsafeHtml([invStudentName, invPackageName, invAmount, invDueDate])) {
+    if (containsUnsafeHtml([invStudentName, invProgram, invPackageName, invAmount, invDueDate])) {
       setInvError('HTML tags (< or >) are not permitted.');
       return;
     }
     setInvError(null);
-    const rec: AdminFeeRecord = {
-      id: `fee-${Date.now()}`,
-      invoiceCode: `INV-${String(state.feeRecords.length + 1).padStart(4, '0')}`,
-      studentName: invStudentName.trim(),
-      program: invProgram,
-      packageName: invPackageName.trim() || 'Standard Enrollment',
-      amountPlaceholder: invAmount.trim(),
-      dueDateLabel: invDueDate.trim() || 'End of Month',
-      status: 'Pending',
-      lastPaymentNote: 'Awaiting payment.',
-    };
-    setFeeRecords((prev) => [rec, ...prev]);
-    showToast('Invoice Created', `${rec.invoiceCode} added for ${rec.studentName}.`);
-    setInvStudentName('');
-    setInvAmount('');
-    setInvoiceModalOpen(false);
+    setIsSaving(true);
+    try {
+      const invoiceCode = `INV-${String(state.feeRecords.length + 1).padStart(4, '0')}`;
+      const res = await saveFeeRecord({
+        invoiceCode,
+        studentName: invStudentName.trim(),
+        program: invProgram,
+        packageName: invPackageName.trim() || 'Standard Enrollment',
+        amountPlaceholder: invAmount.trim(),
+        dueDateLabel: invDueDate.trim() || 'End of Month',
+        status: 'Pending',
+        lastPaymentNote: 'Awaiting payment.',
+      });
+      if (!res.ok || !res.data) {
+        setInvError(res.error ?? 'Failed to create student invoice.');
+        return;
+      }
+      showToast(
+        'Invoice Created',
+        res.localOnly
+          ? `${res.data.invoiceCode} added locally for ${res.data.studentName} (Local Preview Mode).`
+          : `${res.data.invoiceCode} saved to Supabase for ${res.data.studentName}.`,
+      );
+      setInvStudentName('');
+      setInvPackageName('');
+      setInvAmount('');
+      setInvDueDate('');
+      setInvoiceModalOpen(false);
+    } finally {
+      setIsSaving(false);
+    }
   }
 
-  function handleRecordPayment(event: FormEvent<HTMLFormElement>) {
+  function openEditRecord(rec: AdminFeeRecord) {
+    setEditingRecord(rec);
+    setEditProgram(rec.program);
+    setEditPackageName(rec.packageName);
+    setEditAmount(rec.amountPlaceholder);
+    setEditDueDate(rec.dueDateLabel);
+    setEditStatus(rec.status);
+    setEditLastPaymentNote(rec.lastPaymentNote);
+    setEditError(null);
+    setPaidConfirmOpen(false);
+  }
+
+  async function commitEditFeeRecord(): Promise<boolean> {
+    if (!editingRecord) return true;
+    setEditError(null);
+    setIsSaving(true);
+    try {
+      const res = await saveFeeRecord(
+        {
+          invoiceCode: editingRecord.invoiceCode,
+          studentName: editingRecord.studentName,
+          program: editProgram.trim() || editingRecord.program,
+          packageName: editPackageName.trim(),
+          amountPlaceholder: editAmount.trim(),
+          dueDateLabel: editDueDate.trim() || 'End of Month',
+          status: editStatus,
+          lastPaymentNote: editLastPaymentNote.trim(),
+        },
+        editingRecord.id,
+      );
+
+      if (!res.ok) {
+        setEditError(res.error ?? 'Failed to update fee record.');
+        return false;
+      }
+
+      showToast(
+        'Fee Record Updated',
+        res.localOnly
+          ? `${editingRecord.invoiceCode} updated locally (Local Preview Mode).`
+          : `${editingRecord.invoiceCode} saved to Supabase.`,
+      );
+      setEditingRecord(null);
+      return true;
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleEditSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingRecord) return;
+
+    if (!editPackageName.trim() || !editAmount.trim()) {
+      setEditError('Package label and fee amount are required.');
+      return;
+    }
+    if (
+      containsUnsafeHtml([
+        editProgram,
+        editPackageName,
+        editAmount,
+        editDueDate,
+        editLastPaymentNote,
+      ])
+    ) {
+      setEditError('HTML tags (< or >) are not permitted.');
+      return;
+    }
+    setEditError(null);
+
+    if (editingRecord.status === 'Paid') {
+      setPaidConfirmOpen(true);
+      return;
+    }
+
+    await commitEditFeeRecord();
+  }
+
+  async function handleRecordPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const target = state.feeRecords.find((r) => r.id === selectedRecordId);
     if (!target) {
@@ -149,36 +275,47 @@ export function AdminFeesPage() {
       return;
     }
     setPayError(null);
+    setIsSaving(true);
+    try {
+      const res = await logFeePayment(
+        target.id,
+        amountNote.trim(),
+        methodNote.trim(),
+        paymentNotes.trim(),
+      );
+      if (!res.ok) {
+        setPayError(res.error ?? 'Failed to record fee payment.');
+        return;
+      }
+      showToast(
+        'Payment Logged',
+        res.localOnly
+          ? `${target.invoiceCode} marked Paid locally (Local Preview Mode).`
+          : `${target.invoiceCode} payment saved to Supabase.`,
+      );
+      setPaymentModalOpen(false);
+      setPaymentNotes('');
+    } finally {
+      setIsSaving(false);
+    }
+  }
 
-    setFeeRecords((prev) =>
-      prev.map((r) =>
-        r.id === target.id
-          ? {
-              ...r,
-              status: 'Paid',
-              lastPaymentNote: paymentNotes.trim() || 'Payment recorded.',
-            }
-          : r,
-      ),
+  async function handleConfirmDeletePackage(): Promise<boolean> {
+    if (!deletePkgTarget) return true;
+    const target = deletePkgTarget;
+    const res = await removeFeePackage(target.id);
+    if (!res.ok) {
+      showToast('Delete Failed', res.error ?? 'Could not remove fee package.', 'warning');
+      return false;
+    }
+    showToast(
+      'Fee Package Deleted',
+      res.localOnly
+        ? `${target.name} removed locally (Local Preview Mode).`
+        : `${target.name} removed from Supabase.`,
+      'warning',
     );
-
-    const newHist: AdminPaymentHistoryItem = {
-      id: `pay-${Date.now()}`,
-      invoiceCode: target.invoiceCode,
-      studentName: target.studentName,
-      amountPlaceholder: amountNote.trim() || target.amountPlaceholder,
-      methodPlaceholder: methodNote.trim(),
-      recordedLabel: new Date().toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      }),
-      notes: paymentNotes.trim() || 'Recorded by academy administrator.',
-    };
-    setPaymentHistory((prev) => [newHist, ...prev]);
-    showToast('Payment Logged', `${target.invoiceCode} marked Paid.`);
-    setPaymentModalOpen(false);
-    setPaymentNotes('');
+    return true;
   }
 
   return (
@@ -359,6 +496,7 @@ export function AdminFeesPage() {
                   <th className="px-4 py-3 font-semibold">Package</th>
                   <th className="px-4 py-3 font-semibold">Amount</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0] bg-white dark:divide-white/10 dark:bg-[#0F213B]">
@@ -377,13 +515,30 @@ export function AdminFeesPage() {
                       </p>
                     </td>
                     <td className="px-4 py-3 text-[#64748B] dark:text-[#A3B4CC]">
-                      {rec.packageName}
+                      <p>{rec.packageName}</p>
+                      {rec.dueDateLabel && (
+                        <p className="text-[11px] text-[#64748B]/85 dark:text-[#8499B8]">
+                          Due: {rec.dueDateLabel}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono text-[11px] text-[#07152C] dark:text-white">
                       {rec.amountPlaceholder}
                     </td>
                     <td className="px-4 py-3">
                       <AdminStatusBadge label={rec.status} variant={FEE_BADGE[rec.status]} />
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openEditRecord(rec)}
+                        aria-label={`Edit invoice ${rec.invoiceCode}`}
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Edit</span>
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -434,7 +589,7 @@ export function AdminFeesPage() {
         title="Add Fee Package"
         maxWidth="md"
       >
-        <form onSubmit={handleSavePackage} className="space-y-4">
+        <form onSubmit={(e) => void handleSavePackage(e)} className="space-y-4">
           <Input
             label="Package Title"
             value={pkgName}
@@ -474,14 +629,16 @@ export function AdminFeesPage() {
             ]}
           />
           {pkgError && (
-            <p className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">{pkgError}</p>
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+              {pkgError}
+            </p>
           )}
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
             <Button type="button" variant="outline" size="sm" onClick={() => setPackageModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              Save Package
+            <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+              {isSaving ? 'Saving...' : 'Save Package'}
             </Button>
           </div>
         </form>
@@ -493,7 +650,7 @@ export function AdminFeesPage() {
         title="Create Student Invoice"
         maxWidth="md"
       >
-        <form onSubmit={handleCreateInvoice} className="space-y-4">
+        <form onSubmit={(e) => void handleCreateInvoice(e)} className="space-y-4">
           <Input
             label="Student Full Name"
             value={invStudentName}
@@ -528,17 +685,135 @@ export function AdminFeesPage() {
             placeholder="e.g. 05 Dec 2026"
           />
           {invError && (
-            <p className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">{invError}</p>
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+              {invError}
+            </p>
           )}
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
             <Button type="button" variant="outline" size="sm" onClick={() => setInvoiceModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              Create Invoice
+            <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+              {isSaving ? 'Saving...' : 'Create Invoice'}
             </Button>
           </div>
         </form>
+      </AdminModal>
+
+      <AdminModal
+        open={Boolean(editingRecord)}
+        onClose={() => {
+          if (!paidConfirmOpen && !isSaving) {
+            setEditingRecord(null);
+          }
+        }}
+        title={
+          editingRecord ? `Edit Fee Record — ${editingRecord.invoiceCode}` : 'Edit Fee Record'
+        }
+        subtitle="Invoice code and student name stay fixed to preserve billing traceability."
+        maxWidth="md"
+      >
+        {editingRecord && (
+          <form onSubmit={(e) => void handleEditSubmit(e)} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input
+                label="Invoice Code (Read-Only)"
+                value={editingRecord.invoiceCode}
+                disabled
+                readOnly
+              />
+              <Input
+                label="Student Full Name (Read-Only)"
+                value={editingRecord.studentName}
+                disabled
+                readOnly
+              />
+            </div>
+
+            {editProgramOptions.length > 0 ? (
+              <Select
+                label="Program Track"
+                value={editProgram}
+                onChange={(e) => setEditProgram(e.target.value)}
+                options={editProgramOptions.map((title) => ({ value: title, label: title }))}
+              />
+            ) : (
+              <Input
+                label="Program Track"
+                value={editProgram}
+                onChange={(e) => setEditProgram(e.target.value)}
+              />
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input
+                label="Package Label"
+                value={editPackageName}
+                onChange={(e) => setEditPackageName(e.target.value)}
+                required
+              />
+              <Input
+                label="Fee Amount"
+                value={editAmount}
+                onChange={(e) => setEditAmount(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Select
+                label="Invoice Status"
+                value={editStatus}
+                onChange={(e) => setEditStatus(e.target.value as FeePaymentStatus)}
+                options={[
+                  { value: 'Paid', label: 'Paid' },
+                  { value: 'Pending', label: 'Pending' },
+                  { value: 'Overdue', label: 'Overdue' },
+                ]}
+              />
+              <Input
+                label="Due Date"
+                value={editDueDate}
+                onChange={(e) => setEditDueDate(e.target.value)}
+                placeholder="e.g. 05 Dec 2026"
+              />
+            </div>
+
+            <Textarea
+              label="Payment / Billing Note"
+              value={editLastPaymentNote}
+              onChange={(e) => setEditLastPaymentNote(e.target.value)}
+              rows={2}
+            />
+
+            {editingRecord.status === 'Paid' && (
+              <p className="rounded-[10px] border border-[#D5A52B]/40 bg-[#D5A52B]/10 px-3 py-2 text-[11px] font-medium text-[#7A5908] dark:text-[#FDE68A]">
+                This invoice is already marked Paid. Saving changes will ask for confirmation.
+              </p>
+            )}
+
+            {editError && (
+              <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+                {editError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setEditingRecord(null)}
+                disabled={isSaving}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+                {isSaving ? 'Saving...' : 'Save Fee Record'}
+              </Button>
+            </div>
+          </form>
+        )}
       </AdminModal>
 
       <AdminModal
@@ -547,7 +822,7 @@ export function AdminFeesPage() {
         title="Log Fee Payment"
         maxWidth="md"
       >
-        <form onSubmit={handleRecordPayment} className="space-y-4">
+        <form onSubmit={(e) => void handleRecordPayment(e)} className="space-y-4">
           <Select
             label="Select Invoice Record"
             value={selectedRecordId}
@@ -575,7 +850,9 @@ export function AdminFeesPage() {
             onChange={(e) => setPaymentNotes(e.target.value)}
           />
           {payError && (
-            <p className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">{payError}</p>
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+              {payError}
+            </p>
           )}
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
             <Button
@@ -586,21 +863,29 @@ export function AdminFeesPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              Save Payment
+            <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+              {isSaving ? 'Saving...' : 'Save Payment'}
             </Button>
           </div>
         </form>
       </AdminModal>
 
       <AdminConfirmDialog
+        open={paidConfirmOpen}
+        onClose={() => setPaidConfirmOpen(false)}
+        onConfirm={async () => {
+          await commitEditFeeRecord();
+        }}
+        title="Confirm Changes to Paid Invoice"
+        message={`Invoice ${editingRecord?.invoiceCode ?? ''} for ${editingRecord?.studentName ?? ''} is already marked Paid. Save these updates anyway?`}
+        confirmLabel="Confirm & Save"
+        tone="primary"
+      />
+
+      <AdminConfirmDialog
         open={Boolean(deletePkgTarget)}
         onClose={() => setDeletePkgTarget(null)}
-        onConfirm={() => {
-          if (!deletePkgTarget) return;
-          setFeePackages((prev) => prev.filter((p) => p.id !== deletePkgTarget.id));
-          showToast('Fee Package Deleted', `${deletePkgTarget.name} removed.`, 'warning');
-        }}
+        onConfirm={handleConfirmDeletePackage}
         title="Delete Fee Package"
         message={`Remove fee package "${deletePkgTarget?.name ?? ''}"? Existing student invoices will not be altered.`}
         confirmLabel="Delete Package"

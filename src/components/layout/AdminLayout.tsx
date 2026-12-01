@@ -23,7 +23,6 @@ import {
   Newspaper,
   PanelLeftClose,
   PanelLeftOpen,
-  RefreshCw,
   Settings,
   Search,
   Trophy,
@@ -78,7 +77,6 @@ function AdminShellInner() {
   const {
     state,
     isBackendConnected,
-    isSyncing,
     dbError,
     storageError,
     lastSyncedAt,
@@ -95,6 +93,7 @@ function AdminShellInner() {
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [moduleSearch, setModuleSearch] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   const notificationsRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -107,6 +106,7 @@ function AdminShellInner() {
     setNotificationsOpen(false);
     setProfileMenuOpen(false);
     setSearchFocused(false);
+    setMobileSearchOpen(false);
     setModuleSearch('');
   }, [location.pathname]);
 
@@ -123,6 +123,7 @@ function AdminShellInner() {
         setNotificationsOpen(false);
         setProfileMenuOpen(false);
         setSearchFocused(false);
+        setMobileSearchOpen(false);
       }
     }
     function handleClickOutside(e: MouseEvent) {
@@ -135,6 +136,7 @@ function AdminShellInner() {
       }
       if (searchRef.current && !searchRef.current.contains(target)) {
         setSearchFocused(false);
+        setMobileSearchOpen(false);
       }
     }
     document.addEventListener('keydown', handleKeyDown);
@@ -182,15 +184,6 @@ function AdminShellInner() {
   function markAllNotificationsRead() {
     setDismissedIds(liveNotifications.map((n) => n.id));
     showToast('Notifications cleared', 'All notifications marked as read.', 'info');
-  }
-
-  async function handleManualSync() {
-    const res = await syncCoreRecords();
-    if (res.ok) {
-      showToast('Database Synced', 'Fetched latest Students and Admissions records.');
-    } else if (res.error) {
-      showToast('Sync Issue', res.error, 'warning');
-    }
   }
 
   async function handleConfirmSignOut() {
@@ -365,8 +358,8 @@ function AdminShellInner() {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col min-h-screen overflow-x-clip">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 flex h-[72px] shrink-0 items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white/95 backdrop-blur-md px-4 sm:px-6 dark:border-white/10 dark:bg-[#07152C]/95">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="sticky top-0 z-30 flex h-[72px] shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-[#E2E8F0] bg-white/95 backdrop-blur-md px-3 sm:px-5 lg:px-6 dark:border-white/10 dark:bg-[#07152C]/95">
+          <div className="flex min-w-0 flex-1 md:flex-none md:min-w-[170px] md:max-w-[260px] lg:max-w-[320px] items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -389,14 +382,14 @@ function AdminShellInner() {
               )}
             </button>
 
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <nav
                 aria-label="Admin Breadcrumbs"
-                className="flex items-center gap-1.5 text-[11px] font-medium text-[#64748B] dark:text-[#A3B4CC]"
+                className="flex items-center gap-1 text-[11px] font-medium text-[#64748B] dark:text-[#A3B4CC]"
               >
                 <Link
                   to={ADMIN_BASE_PATH}
-                  className="hover:text-[#07152C] dark:hover:text-white whitespace-nowrap"
+                  className="hover:text-[#07152C] dark:hover:text-white whitespace-nowrap shrink-0"
                 >
                   Portal
                 </Link>
@@ -409,9 +402,26 @@ function AdminShellInner() {
             </div>
           </div>
 
-          {/* Functional Portal Search */}
-          <div ref={searchRef} className="relative hidden md:block w-full max-w-xs lg:max-w-sm">
-            <div className="relative flex items-center">
+          {/* Functional Portal Search (shrinks gracefully on medium widths, compact trigger on mobile) */}
+          <div
+            ref={searchRef}
+            className="relative flex shrink-0 md:shrink md:min-w-[120px] md:flex-1 md:max-w-[240px] lg:max-w-xs items-center justify-end"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSearchOpen((prev) => !prev);
+                setNotificationsOpen(false);
+                setProfileMenuOpen(false);
+              }}
+              aria-label="Search portal modules"
+              aria-expanded={mobileSearchOpen}
+              className="inline-flex md:hidden h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] text-[#07152C] hover:bg-[#E2E8F0]/60 dark:border-white/15 dark:bg-[#0F213B] dark:text-white dark:hover:bg-[#162B4D] cursor-pointer"
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <div className="relative hidden md:flex w-full min-w-0 items-center">
               <Search
                 className="pointer-events-none absolute left-3 h-4 w-4 text-[#64748B] dark:text-[#7F95B8]"
                 aria-hidden="true"
@@ -437,14 +447,90 @@ function AdminShellInner() {
                     }
                   }
                 }}
-                placeholder="Search portal modules..."
+                placeholder="Search modules..."
                 aria-label="Search admin modules"
-                className="h-10 w-full rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] pl-9 pr-3 text-xs text-[#07152C] placeholder:text-[#64748B] focus:border-[#D5A52B] focus:outline-none dark:border-white/15 dark:bg-[#0F213B] dark:text-white dark:placeholder:text-[#7F95B8]"
+                className="h-10 w-full min-w-0 rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] pl-9 pr-3 text-xs text-[#07152C] placeholder:text-[#64748B] focus:border-[#D5A52B] focus:outline-none dark:border-white/15 dark:bg-[#0F213B] dark:text-white dark:placeholder:text-[#7F95B8]"
               />
             </div>
 
+            {mobileSearchOpen && (
+              <div className="md:hidden fixed left-3 right-3 top-[76px] z-40 rounded-[12px] border border-[#E2E8F0] bg-white p-2.5 shadow-xl dark:border-white/15 dark:bg-[#0F213B] space-y-2">
+                <div className="relative flex items-center">
+                  <Search
+                    className="pointer-events-none absolute left-3 h-4 w-4 text-[#64748B] dark:text-[#7F95B8]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    autoFocus
+                    value={moduleSearch}
+                    onChange={(e) => setModuleSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && moduleSearch.trim()) {
+                        const query = moduleSearch.trim().toLowerCase();
+                        const firstMatch = ADMIN_SIDEBAR_GROUPS.flatMap((g) => g.items).find(
+                          (item) => item.label.toLowerCase().includes(query),
+                        );
+                        if (firstMatch) {
+                          navigate(firstMatch.path);
+                          setMobileSearchOpen(false);
+                          setModuleSearch('');
+                        }
+                      }
+                    }}
+                    placeholder="Search portal modules..."
+                    aria-label="Search admin modules mobile"
+                    className="h-10 w-full rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] pl-9 pr-3 text-xs text-[#07152C] placeholder:text-[#64748B] focus:border-[#D5A52B] focus:outline-none dark:border-white/15 dark:bg-[#07152C] dark:text-white dark:placeholder:text-[#7F95B8]"
+                  />
+                </div>
+                {moduleSearch.trim().length > 0 && (
+                  <div className="space-y-0.5 max-h-60 overflow-y-auto">
+                    {ADMIN_SIDEBAR_GROUPS.flatMap((g) =>
+                      g.items.map((item) => ({ ...item, group: g.heading })),
+                    )
+                      .filter(
+                        (item) =>
+                          item.label.toLowerCase().includes(moduleSearch.trim().toLowerCase()) ||
+                          item.group.toLowerCase().includes(moduleSearch.trim().toLowerCase()),
+                      )
+                      .slice(0, 6)
+                      .map((item) => {
+                        const Icon = SIDEBAR_ICONS[item.iconName];
+                        return (
+                          <button
+                            key={item.path}
+                            type="button"
+                            onClick={() => {
+                              navigate(item.path);
+                              setMobileSearchOpen(false);
+                              setModuleSearch('');
+                            }}
+                            className="flex w-full items-center justify-between gap-2 rounded-[8px] px-3 py-2 text-left text-xs hover:bg-[#F5F7FA] dark:hover:bg-[#162B4D] cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2 font-semibold text-[#07152C] dark:text-white">
+                              <Icon className="h-3.5 w-3.5 text-[#D5A52B]" aria-hidden="true" />
+                              <span>{item.label}</span>
+                            </span>
+                            <span className="text-[10px] uppercase tracking-wider text-[#64748B] dark:text-[#7F95B8]">
+                              {item.group}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    {ADMIN_SIDEBAR_GROUPS.flatMap((g) => g.items).filter((item) =>
+                      item.label.toLowerCase().includes(moduleSearch.trim().toLowerCase()),
+                    ).length === 0 && (
+                      <p className="px-3 py-2 text-xs text-[#64748B] dark:text-[#7F95B8]">
+                        No matching portal modules.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {searchFocused && moduleSearch.trim().length > 0 && (
-              <div className="absolute left-0 right-0 top-11 z-40 rounded-[12px] border border-[#E2E8F0] bg-white p-1.5 shadow-xl dark:border-white/15 dark:bg-[#0F213B]">
+              <div className="hidden md:block absolute left-0 right-0 top-11 z-40 rounded-[12px] border border-[#E2E8F0] bg-white p-1.5 shadow-xl dark:border-white/15 dark:bg-[#0F213B]">
                 {ADMIN_SIDEBAR_GROUPS.flatMap((g) =>
                   g.items.map((item) => ({ ...item, group: g.heading })),
                 )
@@ -488,11 +574,11 @@ function AdminShellInner() {
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {state.siteSettings.maintenance.enabled && (
               <Link
                 to={`${ADMIN_BASE_PATH}/maintenance`}
-                className="hidden xl:inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[#D5A52B]/50 bg-[#D5A52B]/15 px-3 text-xs font-bold text-[#9A6F0A] dark:text-[#D5A52B] hover:bg-[#D5A52B]/25 transition-colors whitespace-nowrap"
+                className="hidden 2xl:inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[#D5A52B]/50 bg-[#D5A52B]/15 px-3 text-xs font-bold text-[#9A6F0A] dark:text-[#D5A52B] hover:bg-[#D5A52B]/25 transition-colors whitespace-nowrap"
               >
                 <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Maintenance ON</span>
@@ -501,28 +587,14 @@ function AdminShellInner() {
 
             <ThemeToggle variant="surface" />
 
-            {isBackendConnected && (
-              <button
-                type="button"
-                onClick={() => void handleManualSync()}
-                disabled={isSyncing}
-                title={lastSyncedAt ? `Last synced at ${lastSyncedAt}` : 'Sync database'}
-                className="hidden md:inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] px-3 text-xs font-semibold text-[#07152C] hover:border-[#07152C]/30 disabled:opacity-60 dark:border-white/15 dark:bg-[#162B4D] dark:text-white dark:hover:border-[#D5A52B]/60 cursor-pointer whitespace-nowrap"
-              >
-                <RefreshCw
-                  className={cn('h-3.5 w-3.5 text-[#D5A52B]', isSyncing && 'animate-spin')}
-                  aria-hidden="true"
-                />
-                <span>{isSyncing ? 'Syncing...' : 'Sync DB'}</span>
-              </button>
-            )}
-
             <Link
               to="/"
-              className="hidden sm:inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] px-3 text-xs font-semibold text-[#07152C] hover:bg-[#F5F7FA] dark:border-white/15 dark:bg-[#0F213B] dark:text-white dark:hover:bg-[#162B4D] whitespace-nowrap shrink-0"
+              aria-label="Return to Public Site"
+              title="Return to Public Site"
+              className="hidden sm:inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] px-2.5 xl:px-3 text-xs font-semibold text-[#07152C] hover:bg-[#F5F7FA] dark:border-white/15 dark:bg-[#0F213B] dark:text-white dark:hover:bg-[#162B4D] whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Public Site</span>
+              <span className="hidden xl:inline">Public Site</span>
             </Link>
 
             {/* Notifications Menu */}
@@ -605,7 +677,7 @@ function AdminShellInner() {
                 <span className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] bg-[#07152C] text-[11px] font-bold text-[#D5A52B] dark:bg-[#D5A52B] dark:text-[#050D1B]">
                   {initials}
                 </span>
-                <span className="hidden md:block leading-tight max-w-[140px]">
+                <span className="hidden xl:block leading-tight max-w-[140px]">
                   <span className="block truncate text-xs font-bold text-[#07152C] dark:text-white">
                     {displayName}
                   </span>

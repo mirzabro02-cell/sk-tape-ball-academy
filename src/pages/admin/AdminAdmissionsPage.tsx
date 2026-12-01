@@ -134,7 +134,9 @@ export function AdminAdmissionsPage() {
       }
       showToast(
         'Application Updated',
-        `${reviewingApp.applicantName} set to "${decisionStatus}".`,
+        res.localOnly
+          ? `${reviewingApp.applicantName} set to "${decisionStatus}" locally (Local Preview Mode).`
+          : `${reviewingApp.applicantName} set to "${decisionStatus}" in Supabase.`,
       );
       setReviewingApp(null);
     } finally {
@@ -169,7 +171,9 @@ export function AdminAdmissionsPage() {
 
       showToast(
         'Applicant Enrolled as Student',
-        `${convertApp.applicantName} added to the Student Roster (${res.data.studentCode}).`,
+        res.localOnly
+          ? `${convertApp.applicantName} enrolled locally (${res.data.studentCode} · Local Preview Mode).`
+          : `${convertApp.applicantName} enrolled in Supabase Student Roster (${res.data.studentCode}).`,
       );
       setConvertApp(null);
     } finally {

@@ -6,10 +6,14 @@ import {
 import type {
   AdminApplication,
   AdminBatch,
+  AdminFeePackage,
+  AdminFeeRecord,
   AdminMatch,
+  AdminPaymentHistoryItem,
   AdminStudent,
   AdmissionDecisionStatus,
   BatchStatus,
+  FeePaymentStatus,
   MatchRecordStatus,
   StudentStatus,
 } from '@/src/types/admin';
@@ -62,6 +66,7 @@ export interface RepositoryActionResult<T = void> {
   data?: T;
   error?: string;
   schemaMissingHint?: boolean;
+  localOnly?: boolean;
 }
 
 export function mapDbAdmissionStatusToUi(raw: string | null | undefined): AdmissionDecisionStatus {
@@ -153,12 +158,54 @@ function mapBatchRow(row: Record<string, unknown>, index: number): AdminBatch {
       typeof row.capacity === 'number' && Number.isFinite(row.capacity)
         ? Math.max(1, row.capacity)
         : 15,
-    assignedStudentIds: Array.isArray(row.assigned_student_ids)
-      ? row.assigned_student_ids.map(String)
-      : [],
+    assignedStudentIds: [],
     timingPlaceholder: String(row.timing_label ?? row.timing_placeholder ?? 'Schedule to be set'),
     status,
     isDatabaseBacked: UUID_REGEX.test(rawId),
+  };
+}
+
+function mapFeePackageRow(row: Record<string, unknown>, index: number): AdminFeePackage {
+  const rawStatus = String(row.status ?? 'Draft');
+  return {
+    id: String(row.id ?? `pkg-${index}`),
+    name: String(row.name ?? 'Fee Package'),
+    programScope: String(row.program_scope ?? row.programScope ?? 'All Core Tracks'),
+    billingCycle: String(row.billing_cycle ?? row.billingCycle ?? 'Monthly'),
+    amountPlaceholder: String(row.amount_label ?? row.amount_placeholder ?? ''),
+    status: rawStatus === 'Active' ? 'Active' : 'Draft',
+  };
+}
+
+function mapFeeRecordRow(row: Record<string, unknown>, index: number): AdminFeeRecord {
+  const rawStatus = String(row.status ?? 'Pending');
+  const validStatuses: FeePaymentStatus[] = ['Paid', 'Pending', 'Overdue'];
+  const status: FeePaymentStatus = validStatuses.includes(rawStatus as FeePaymentStatus)
+    ? (rawStatus as FeePaymentStatus)
+    : 'Pending';
+
+  return {
+    id: String(row.id ?? `fee-${index}`),
+    invoiceCode: String(row.invoice_code ?? `INV-${String(index + 1).padStart(4, '0')}`),
+    studentName: String(row.student_name ?? 'Student'),
+    program: String(row.program ?? 'General Training'),
+    packageName: String(row.package_name ?? 'Standard Enrollment'),
+    amountPlaceholder: String(row.amount_label ?? row.amount_placeholder ?? ''),
+    dueDateLabel: String(row.due_date_label ?? 'End of Month'),
+    status,
+    lastPaymentNote: String(row.last_payment_note ?? ''),
+  };
+}
+
+function mapPaymentRow(row: Record<string, unknown>, index: number): AdminPaymentHistoryItem {
+  return {
+    id: String(row.id ?? `pay-${index}`),
+    invoiceCode: String(row.invoice_code ?? ''),
+    studentName: String(row.student_name ?? ''),
+    amountPlaceholder: String(row.amount_label ?? ''),
+    methodPlaceholder: String(row.method_label ?? 'Cash / Academy Desk'),
+    recordedLabel: formatReadableDate(row.recorded_at ?? row.created_at),
+    notes: String(row.notes ?? ''),
   };
 }
 
@@ -259,6 +306,35 @@ function mapAdmissionRow(row: Record<string, unknown>, index: number): AdminAppl
   };
 }
 
+export async function fetchPublicSupabaseMatches(): Promise<
+  RepositoryActionResult<{ matches: AdminMatch[]; matchesTableAvailable: boolean }>
+> {
+  if (!isSupabaseConfigured || !rawSupabase) {
+    return { ok: false, error: 'Supabase is not configured.' };
+  }
+
+  const { data, error } = await rawSupabase
+    .from('matches')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    return {
+      ok: false,
+      error: error.message,
+      schemaMissingHint: isSchemaColumnOrTableError(error.message),
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      matches: (data ?? []).map((r, i) => mapMatchRow(r as Record<string, unknown>, i)),
+      matchesTableAvailable: true,
+    },
+  };
+}
+
 export async function fetchCoreSupabaseData(): Promise<
   RepositoryActionResult<{
     students: AdminStudent[];
@@ -267,18 +343,26 @@ export async function fetchCoreSupabaseData(): Promise<
     batchesTableAvailable: boolean;
     matches?: AdminMatch[];
     matchesTableAvailable: boolean;
+    feePackages?: AdminFeePackage[];
+    feeRecords?: AdminFeeRecord[];
+    paymentHistory?: AdminPaymentHistoryItem[];
+    feeTablesAvailable: boolean;
   }>
 > {
   if (!isSupabaseConfigured || !rawSupabase) {
     return { ok: false, error: 'Supabase is not configured in this environment.' };
   }
 
-  const [studentsRes, admissionsRes, batchesRes, matchesRes] = await Promise.all([
-    rawSupabase.from('students').select('*').order('created_at', { ascending: false }),
-    rawSupabase.from('admissions').select('*').order('created_at', { ascending: false }),
-    rawSupabase.from('batches').select('*').order('created_at', { ascending: false }),
-    rawSupabase.from('matches').select('*').order('created_at', { ascending: false }),
-  ]);
+  const [studentsRes, admissionsRes, batchesRes, matchesRes, pkgRes, feeRecRes, payRes] =
+    await Promise.all([
+      rawSupabase.from('students').select('*').order('created_at', { ascending: false }),
+      rawSupabase.from('admissions').select('*').order('created_at', { ascending: false }),
+      rawSupabase.from('batches').select('*').order('created_at', { ascending: false }),
+      rawSupabase.from('matches').select('*').order('created_at', { ascending: false }),
+      rawSupabase.from('fee_packages').select('*').order('created_at', { ascending: false }),
+      rawSupabase.from('fee_records').select('*').order('created_at', { ascending: false }),
+      rawSupabase.from('payments').select('*').order('recorded_at', { ascending: false }),
+    ]);
 
   const errors: string[] = [];
   if (studentsRes.error) errors.push(`students: ${studentsRes.error.message}`);
@@ -295,6 +379,7 @@ export async function fetchCoreSupabaseData(): Promise<
 
   const batchesTableAvailable = !batchesRes.error;
   const matchesTableAvailable = !matchesRes.error;
+  const feeTablesAvailable = !pkgRes.error && !feeRecRes.error && !payRes.error;
 
   return {
     ok: true,
@@ -313,6 +398,16 @@ export async function fetchCoreSupabaseData(): Promise<
         ? (matchesRes.data ?? []).map((r, i) => mapMatchRow(r as Record<string, unknown>, i))
         : undefined,
       matchesTableAvailable,
+      feePackages: !pkgRes.error
+        ? (pkgRes.data ?? []).map((r, i) => mapFeePackageRow(r as Record<string, unknown>, i))
+        : undefined,
+      feeRecords: !feeRecRes.error
+        ? (feeRecRes.data ?? []).map((r, i) => mapFeeRecordRow(r as Record<string, unknown>, i))
+        : undefined,
+      paymentHistory: !payRes.error
+        ? (payRes.data ?? []).map((r, i) => mapPaymentRow(r as Record<string, unknown>, i))
+        : undefined,
+      feeTablesAvailable,
     },
   };
 }
@@ -679,9 +774,6 @@ export async function upsertSupabaseBatch(
 
   const { client } = authCheck.data;
   const normalizedCoachId = normalizeNullableUuid(batch.coachId);
-  const normalizedStudentIds = (batch.assignedStudentIds ?? [])
-    .map((sid) => normalizeNullableUuid(sid))
-    .filter((sid): sid is string => sid !== null);
 
   const basePayload = {
     name: batch.name.trim(),
@@ -689,7 +781,6 @@ export async function upsertSupabaseBatch(
     coach_id: normalizedCoachId,
     coach_name: batch.coachName.trim() || 'To Be Assigned',
     capacity: Math.max(1, batch.capacity || 15),
-    assigned_student_ids: normalizedStudentIds,
     timing_label: batch.timingPlaceholder.trim() || 'Schedule to be set',
     status: batch.status,
   };
@@ -1068,6 +1159,130 @@ export async function updateSupabaseAdmission(
   return { ok: true, data: mapAdmissionRow(data as Record<string, unknown>, 0) };
 }
 
+export async function upsertSupabaseFeePackage(
+  pkg: Omit<AdminFeePackage, 'id'>,
+  existingId?: string,
+): Promise<RepositoryActionResult<AdminFeePackage> & { tableMissing?: boolean }> {
+  const cleanId = normalizeNullableUuid(existingId);
+  const operation: 'insert' | 'update' = cleanId ? 'update' : 'insert';
+  const authCheck = await verifyAdminSupabaseClient(operation);
+  if (!authCheck.ok || !authCheck.data) {
+    return { ok: false, error: authCheck.error, schemaMissingHint: authCheck.schemaMissingHint };
+  }
+
+  const payload = {
+    name: pkg.name.trim(),
+    program_scope: pkg.programScope.trim(),
+    billing_cycle: pkg.billingCycle.trim(),
+    amount_label: pkg.amountPlaceholder.trim(),
+    status: pkg.status,
+  };
+
+  const query = cleanId
+    ? authCheck.data.client.from('fee_packages').update(payload).eq('id', cleanId).select('*').single()
+    : authCheck.data.client.from('fee_packages').insert(payload).select('*').single();
+
+  const { data, error } = await query;
+  if (error || !data) {
+    const msg = error?.message ?? 'Failed to save fee package in Supabase.';
+    const missing = isSchemaColumnOrTableError(msg);
+    return { ok: false, error: `fee_packages: ${msg}`, schemaMissingHint: missing, tableMissing: missing };
+  }
+  return { ok: true, data: mapFeePackageRow(data as Record<string, unknown>, 0) };
+}
+
+export async function deleteSupabaseFeePackage(
+  id: string,
+): Promise<RepositoryActionResult & { tableMissing?: boolean }> {
+  const cleanId = normalizeNullableUuid(id);
+  if (!cleanId) return { ok: true };
+  const authCheck = await verifyAdminSupabaseClient('delete');
+  if (!authCheck.ok || !authCheck.data) {
+    return { ok: false, error: authCheck.error, schemaMissingHint: authCheck.schemaMissingHint };
+  }
+
+  const { error } = await authCheck.data.client.from('fee_packages').delete().eq('id', cleanId);
+  if (error) {
+    const missing = isSchemaColumnOrTableError(error.message);
+    return { ok: false, error: `fee_packages: ${error.message}`, schemaMissingHint: missing, tableMissing: missing };
+  }
+  return { ok: true };
+}
+
+export async function upsertSupabaseFeeRecord(
+  record: Omit<AdminFeeRecord, 'id'>,
+  existingId?: string,
+): Promise<RepositoryActionResult<AdminFeeRecord> & { tableMissing?: boolean }> {
+  const cleanId = normalizeNullableUuid(existingId);
+  const operation: 'insert' | 'update' = cleanId ? 'update' : 'insert';
+  const authCheck = await verifyAdminSupabaseClient(operation);
+  if (!authCheck.ok || !authCheck.data) {
+    return { ok: false, error: authCheck.error, schemaMissingHint: authCheck.schemaMissingHint };
+  }
+
+  const sharedFields = {
+    program: record.program.trim(),
+    package_name: record.packageName.trim(),
+    amount_label: record.amountPlaceholder.trim(),
+    due_date_label: record.dueDateLabel.trim(),
+    status: record.status,
+    last_payment_note: record.lastPaymentNote.trim(),
+  };
+
+  const query = cleanId
+    ? authCheck.data.client
+        .from('fee_records')
+        .update(sharedFields)
+        .eq('id', cleanId)
+        .select('*')
+        .single()
+    : authCheck.data.client
+        .from('fee_records')
+        .insert({
+          invoice_code: record.invoiceCode.trim(),
+          student_name: record.studentName.trim(),
+          ...sharedFields,
+        })
+        .select('*')
+        .single();
+
+  const { data, error } = await query;
+  if (error || !data) {
+    const msg = error?.message ?? 'Failed to save fee record in Supabase.';
+    const missing = isSchemaColumnOrTableError(msg);
+    return { ok: false, error: `fee_records: ${msg}`, schemaMissingHint: missing, tableMissing: missing };
+  }
+  return { ok: true, data: mapFeeRecordRow(data as Record<string, unknown>, 0) };
+}
+
+export async function insertSupabasePayment(
+  payment: Omit<AdminPaymentHistoryItem, 'id'>,
+): Promise<RepositoryActionResult<AdminPaymentHistoryItem> & { tableMissing?: boolean }> {
+  const authCheck = await verifyAdminSupabaseClient('insert');
+  if (!authCheck.ok || !authCheck.data) {
+    return { ok: false, error: authCheck.error, schemaMissingHint: authCheck.schemaMissingHint };
+  }
+
+  const { data, error } = await authCheck.data.client
+    .from('payments')
+    .insert({
+      invoice_code: payment.invoiceCode.trim(),
+      student_name: payment.studentName.trim(),
+      amount_label: payment.amountPlaceholder.trim(),
+      method_label: payment.methodPlaceholder.trim(),
+      notes: payment.notes.trim(),
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    const msg = error?.message ?? 'Failed to log payment in Supabase.';
+    const missing = isSchemaColumnOrTableError(msg);
+    return { ok: false, error: `payments: ${msg}`, schemaMissingHint: missing, tableMissing: missing };
+  }
+  return { ok: true, data: mapPaymentRow(data as Record<string, unknown>, 0) };
+}
+
 export async function fetchSupabaseCmsSnapshot(): Promise<
   RepositoryActionResult<Record<string, unknown> | null>
 > {
@@ -1100,11 +1315,16 @@ export async function fetchSupabaseCmsSnapshot(): Promise<
 export async function saveSupabaseCmsSnapshot(
   snapshot: Record<string, unknown>,
 ): Promise<RepositoryActionResult> {
-  if (!isSupabaseConfigured || !rawSupabase) {
-    return { ok: false, error: 'Supabase is not configured.' };
+  const authCheck = await verifyAdminSupabaseClient('update');
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+    };
   }
 
-  const { error } = await rawSupabase.from('site_settings').upsert(
+  const { error } = await authCheck.data.client.from('site_settings').upsert(
     {
       id: 'default',
       settings: snapshot,
@@ -1123,3 +1343,4 @@ export async function saveSupabaseCmsSnapshot(
 
   return { ok: true };
 }
+

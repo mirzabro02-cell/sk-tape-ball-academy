@@ -5,6 +5,7 @@ import { ADMIN_IMAGE_ASSETS } from '@/src/assets/branding';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import type { AdminBlogPost, BlogPostStatus } from '@/src/types/admin';
 import { createManagedMedia, type ManagedMediaValue } from '@/src/types/media';
+import { containsUnsafeHtml } from '@/src/utils/validation';
 import {
   AdminConfirmDialog,
   AdminEmptyState,
@@ -33,12 +34,14 @@ function slugifyTitle(value: string): string {
 export function AdminBlogPage() {
   useDocumentTitle('Blog & Updates Management');
   const { showToast } = useAdminToast();
-  const { state, setBlogPosts } = useAcademyState();
+  const { state, persistCmsUpdate } = useAcademyState();
 
   const posts = state.blogPosts;
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdminBlogPost | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminBlogPost | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
@@ -61,6 +64,7 @@ export function AdminBlogPage() {
     setStatus('Draft');
     setSeoTitle('');
     setSeoDescription('');
+    setFormError(null);
     setFormOpen(true);
   }
 
@@ -75,6 +79,7 @@ export function AdminBlogPage() {
     setStatus(post.status);
     setSeoTitle(post.seoTitle);
     setSeoDescription(post.seoDescription);
+    setFormError(null);
     setFormOpen(true);
   }
 
@@ -82,56 +87,115 @@ export function AdminBlogPage() {
     setBodyText((prev) => (prev ? `${prev}\n${token}` : token));
   }
 
-  function handleSave(event: FormEvent<HTMLFormElement>) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!title.trim() || !slug.trim()) return;
+    if (!title.trim() || !slug.trim()) {
+      setFormError('Article title and URL slug are required.');
+      return;
+    }
+    if (containsUnsafeHtml([title, slug, category, tagsText, bodyText, seoTitle, seoDescription])) {
+      setFormError('HTML tags (< or >) are not permitted.');
+      return;
+    }
 
     const tags = tagsText
       .split(',')
       .map((t) => t.trim())
       .filter(Boolean);
 
-    if (editing) {
-      setBlogPosts((prev) =>
-        prev.map((p) =>
-          p.id === editing.id
-            ? {
-                ...p,
-                title: title.trim(),
-                slug: slug.trim(),
-                category: category.trim(),
-                tags,
-                featuredImage: coverMedia.src || '',
-                imageTransform: coverMedia.transform,
-                bodyText,
-                status,
-                seoTitle,
-                seoDescription,
-                updatedLabel: 'Updated',
-              }
-            : p,
-        ),
-      );
-      showToast('Article Updated', `"${title.trim()}" saved.`);
-    } else {
-      const next: AdminBlogPost = {
-        id: `blog-${Date.now()}`,
-        title: title.trim(),
-        slug: slug.trim(),
-        category: category.trim(),
-        tags,
-        featuredImage: coverMedia.src || '',
-        imageTransform: coverMedia.transform,
-        bodyText,
-        status,
-        seoTitle: seoTitle || `${title.trim()} | SK Tape Ball Academy`,
-        seoDescription,
-        updatedLabel: 'Drafted',
-      };
-      setBlogPosts((prev) => [next, ...prev]);
-      showToast('Article Created', `"${next.title}" saved as ${status}.`);
+    const cleanedTitle = title.trim();
+    const cleanedSlug = slug.trim();
+
+    setFormError(null);
+    setIsSaving(true);
+    try {
+      if (editing) {
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          blogPosts: prev.blogPosts.map((p) =>
+            p.id === editing.id
+              ? {
+                  ...p,
+                  title: cleanedTitle,
+                  slug: cleanedSlug,
+                  category: category.trim(),
+                  tags,
+                  featuredImage: coverMedia.src || '',
+                  imageTransform: coverMedia.transform,
+                  bodyText,
+                  status,
+                  seoTitle,
+                  seoDescription,
+                  updatedLabel: 'Updated',
+                }
+              : p,
+          ),
+        }));
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to update article.');
+          return;
+        }
+        showToast(
+          'Article Updated',
+          res.localOnly
+            ? `"${cleanedTitle}" saved locally (Local Preview Mode).`
+            : `"${cleanedTitle}" saved to Supabase.`,
+        );
+      } else {
+        const next: AdminBlogPost = {
+          id: `blog-${Date.now()}`,
+          title: cleanedTitle,
+          slug: cleanedSlug,
+          category: category.trim(),
+          tags,
+          featuredImage: coverMedia.src || '',
+          imageTransform: coverMedia.transform,
+          bodyText,
+          status,
+          seoTitle: seoTitle || `${cleanedTitle} | SK Tape Ball Academy`,
+          seoDescription,
+          updatedLabel: 'Drafted',
+        };
+        const res = await persistCmsUpdate((prev) => ({
+          ...prev,
+          blogPosts: [next, ...prev.blogPosts],
+        }));
+        if (!res.ok) {
+          setFormError(res.error ?? 'Failed to save article.');
+          return;
+        }
+        showToast(
+          'Article Created',
+          res.localOnly
+            ? `"${next.title}" saved locally as ${status} (Local Preview Mode).`
+            : `"${next.title}" saved to Supabase as ${status}.`,
+        );
+      }
+      setFormOpen(false);
+    } finally {
+      setIsSaving(false);
     }
-    setFormOpen(false);
+  }
+
+  async function handleConfirmDelete(): Promise<boolean> {
+    if (!deleteTarget) return true;
+    const target = deleteTarget;
+    const res = await persistCmsUpdate((prev) => ({
+      ...prev,
+      blogPosts: prev.blogPosts.filter((p) => p.id !== target.id),
+    }));
+    if (!res.ok) {
+      showToast('Delete Failed', res.error ?? 'Could not remove article.', 'warning');
+      return false;
+    }
+    showToast(
+      'Article Removed',
+      res.localOnly
+        ? `${target.title} deleted locally (Local Preview Mode).`
+        : `${target.title} deleted from Supabase.`,
+      'warning',
+    );
+    return true;
   }
 
   return (
@@ -219,7 +283,7 @@ export function AdminBlogPage() {
         title={editing ? 'Edit Article' : 'Create Article'}
         maxWidth="xl"
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <ImageManager
             label="Featured Image (Optional)"
             value={coverMedia}
@@ -311,12 +375,18 @@ export function AdminBlogPage() {
             />
           </div>
 
+          {formError && (
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+              {formError}
+            </p>
+          )}
+
           <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
             <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              {editing ? 'Save Article' : 'Create Article'}
+            <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+              {isSaving ? 'Saving...' : editing ? 'Save Article' : 'Create Article'}
             </Button>
           </div>
         </form>
@@ -325,11 +395,7 @@ export function AdminBlogPage() {
       <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (!deleteTarget) return;
-          setBlogPosts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
-          showToast('Article Removed', `${deleteTarget.title} deleted.`, 'warning');
-        }}
+        onConfirm={handleConfirmDelete}
         title="Delete Article"
         message={`Delete "${deleteTarget?.title ?? ''}"?`}
         confirmLabel="Delete"

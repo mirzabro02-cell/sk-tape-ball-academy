@@ -14,16 +14,21 @@ import { DEFAULT_LEGAL_DOCUMENTS } from '@/src/data/legalContent';
 import { isSupabaseConfigured, rawSupabase } from '@/src/services/supabaseClient';
 import {
   deleteSupabaseBatch,
+  deleteSupabaseFeePackage,
   deleteSupabaseMatch,
   deleteSupabaseStudent,
   fetchCoreSupabaseData,
+  fetchPublicSupabaseMatches,
   fetchSupabaseCmsSnapshot,
   insertSupabaseAdmission,
+  insertSupabasePayment,
   isValidUuid,
   lookupSupabaseApplicationStatus,
   saveSupabaseCmsSnapshot,
   updateSupabaseAdmission,
   upsertSupabaseBatch,
+  upsertSupabaseFeePackage,
+  upsertSupabaseFeeRecord,
   upsertSupabaseMatch,
   upsertSupabaseStudent,
   type RegistrationSubmitInput,
@@ -32,6 +37,7 @@ import {
 import type {
   AdminAchievement,
   AdminApplication,
+  AdminAttendanceLog,
   AdminBatch,
   AdminBlogPost,
   AdminCoach,
@@ -208,6 +214,7 @@ export interface AcademyPersistedState {
   feePackages: AdminFeePackage[];
   feeRecords: AdminFeeRecord[];
   paymentHistory: AdminPaymentHistoryItem[];
+  attendanceLogs: AdminAttendanceLog[];
   websiteSections: AdminWebsiteContentSection[];
 }
 
@@ -990,6 +997,7 @@ const DEFAULT_STATE: AcademyPersistedState = {
   feePackages: [],
   feeRecords: [],
   paymentHistory: [],
+  attendanceLogs: [],
   websiteSections: DEFAULT_WEBSITE_SECTIONS,
 };
 
@@ -1196,8 +1204,24 @@ function mergeLoadedState(raw: Partial<AcademyPersistedState> | null): AcademyPe
     feePackages: Array.isArray(raw.feePackages) ? raw.feePackages : DEFAULT_STATE.feePackages,
     feeRecords: Array.isArray(raw.feeRecords) ? raw.feeRecords : DEFAULT_STATE.feeRecords,
     paymentHistory: Array.isArray(raw.paymentHistory) ? raw.paymentHistory : DEFAULT_STATE.paymentHistory,
+    attendanceLogs: Array.isArray(raw.attendanceLogs) ? raw.attendanceLogs : DEFAULT_STATE.attendanceLogs,
     websiteSections: mergedSections,
   };
+}
+
+function deriveBatchAssignments(batches: AdminBatch[], students: AdminStudent[]): AdminBatch[] {
+  const byBatch = new Map<string, string[]>();
+  for (const s of students) {
+    if (s.batchId) {
+      const list = byBatch.get(s.batchId);
+      if (list) list.push(s.id);
+      else byBatch.set(s.batchId, [s.id]);
+    }
+  }
+  return batches.map((b) => ({
+    ...b,
+    assignedStudentIds: byBatch.get(b.id) ?? [],
+  }));
 }
 
 function loadInitialState(): AcademyPersistedState {
@@ -1253,6 +1277,27 @@ export interface AcademyStateContextValue {
     app: AdminApplication,
     batch?: AdminBatch | null,
   ) => Promise<RepositoryActionResult<AdminStudent>>;
+  persistCmsUpdate: (
+    updater: (prev: AcademyPersistedState) => AcademyPersistedState,
+  ) => Promise<RepositoryActionResult>;
+  persistSiteSettings: (
+    updater: (prev: AcademySiteSettings) => AcademySiteSettings,
+  ) => Promise<RepositoryActionResult>;
+  saveFeePackage: (
+    input: Omit<AdminFeePackage, 'id'>,
+    existingId?: string,
+  ) => Promise<RepositoryActionResult<AdminFeePackage>>;
+  removeFeePackage: (id: string) => Promise<RepositoryActionResult>;
+  saveFeeRecord: (
+    input: Omit<AdminFeeRecord, 'id'>,
+    existingId?: string,
+  ) => Promise<RepositoryActionResult<AdminFeeRecord>>;
+  logFeePayment: (
+    recordId: string,
+    amountPlaceholder: string,
+    methodPlaceholder: string,
+    notes: string,
+  ) => Promise<RepositoryActionResult<{ record: AdminFeeRecord; payment: AdminPaymentHistoryItem }>>;
   updateSiteSettings: (updater: (prev: AcademySiteSettings) => AcademySiteSettings) => void;
   setCoaches: (updater: AdminCoach[] | ((prev: AdminCoach[]) => AdminCoach[])) => void;
   setPrograms: (updater: AdminProgram[] | ((prev: AdminProgram[]) => AdminProgram[])) => void;
@@ -1320,18 +1365,32 @@ function extractCmsSnapshot(full: AcademyPersistedState): Record<string, unknown
     feePackages: full.feePackages,
     feeRecords: full.feeRecords,
     paymentHistory: full.paymentHistory,
+    attendanceLogs: full.attendanceLogs,
     websiteSections: full.websiteSections,
   };
 }
 
 export function AcademyStateProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AcademyPersistedState>(loadInitialState);
+  const stateRef = useRef<AcademyPersistedState>(state);
+  stateRef.current = state;
+
   const [isSyncing, setIsSyncing] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
-  const cmsSaveTimerRef = useRef<number | null>(null);
   const matchesTableAvailableRef = useRef<boolean>(false);
+  const feeTablesAvailableRef = useRef<boolean | null>(null);
+
+  const commitState = useCallback(
+    (updater: AcademyPersistedState | ((prev: AcademyPersistedState) => AcademyPersistedState)) => {
+      const next = typeof updater === 'function' ? updater(stateRef.current) : updater;
+      stateRef.current = next;
+      setState(next);
+      return next;
+    },
+    [],
+  );
 
   useEffect(() => {
     try {
@@ -1344,74 +1403,9 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     }
   }, [state, storageError]);
 
-  useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    let active = true;
-    void fetchSupabaseCmsSnapshot().then((res) => {
-      if (!active || !res.ok || !res.data) return;
-      setState((prev) =>
-        mergeLoadedState({
-          ...(res.data as Partial<AcademyPersistedState>),
-          students: prev.students,
-          applications: prev.applications,
-        }),
-      );
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (cmsSaveTimerRef.current !== null) {
-        window.clearTimeout(cmsSaveTimerRef.current);
-      }
-    };
-  }, []);
-
-  const scheduleCmsPersist = useCallback((nextState: AcademyPersistedState) => {
-    if (!isSupabaseConfigured || !rawSupabase) return;
-    if (cmsSaveTimerRef.current !== null) {
-      window.clearTimeout(cmsSaveTimerRef.current);
-    }
-    cmsSaveTimerRef.current = window.setTimeout(async () => {
-      if (!rawSupabase) return;
-      const {
-        data: { session },
-      } = await rawSupabase.auth.getSession();
-      if (!session?.user) return;
-      const res = await saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
-      if (!res.ok) {
-        const msg = res.schemaMissingHint
-          ? `${res.error} — Create the public.site_settings table (see PROPOSED_SCHEMA_EXTENSIONS.sql) to persist settings & website changes in Supabase.`
-          : (res.error ?? 'Failed to persist site settings to Supabase.');
-        setDbError(msg);
-      }
-    }, 350);
-  }, []);
-
-  function updateSlice<K extends keyof AcademyPersistedState>(
-    key: K,
-    updater:
-      | AcademyPersistedState[K]
-      | ((prev: AcademyPersistedState[K]) => AcademyPersistedState[K]),
-  ) {
-    setState((prev) => {
-      const next: AcademyPersistedState = {
-        ...prev,
-        [key]: typeof updater === 'function' ? updater(prev[key]) : updater,
-      };
-      if (key !== 'students' && key !== 'applications') {
-        scheduleCmsPersist(next);
-      }
-      return next;
-    });
-  }
-
   const syncCoreRecords = useCallback(async (): Promise<RepositoryActionResult> => {
     if (!isSupabaseConfigured) {
-      return { ok: true };
+      return { ok: true, localOnly: true };
     }
     setIsSyncing(true);
     setDbError(null);
@@ -1433,7 +1427,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         if (cmsRes.schemaMissingHint) {
           schemaHint = true;
           errorMessages.push(
-            `${cmsRes.error} (Run Section 4 of PROPOSED_SCHEMA_EXTENSIONS.sql to persist site settings & CMS content in Supabase.)`,
+            `${cmsRes.error} (Create public.site_settings in Supabase to persist website & settings changes.)`,
           );
         } else if (cmsRes.error) {
           errorMessages.push(cmsRes.error);
@@ -1443,8 +1437,9 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       if (res.ok && res.data) {
         const coreData = res.data;
         matchesTableAvailableRef.current = coreData.matchesTableAvailable;
+        feeTablesAvailableRef.current = coreData.feeTablesAvailable;
 
-        setState((prev) => {
+        commitState((prev) => {
           const mergedCms =
             cmsRes.ok && cmsRes.data
               ? mergeLoadedState({
@@ -1494,20 +1489,40 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
             resolvedMatches = [...dbMatches, ...cmsOnlyMatches];
           }
 
+          const resolvedFeePackages =
+            coreData.feeTablesAvailable && coreData.feePackages
+              ? coreData.feePackages
+              : mergedCms.feePackages;
+          const resolvedFeeRecords =
+            coreData.feeTablesAvailable && coreData.feeRecords
+              ? coreData.feeRecords
+              : mergedCms.feeRecords;
+          const resolvedPaymentHistory =
+            coreData.feeTablesAvailable && coreData.paymentHistory
+              ? coreData.paymentHistory
+              : mergedCms.paymentHistory;
+
           return {
             ...mergedCms,
-            batches: resolvedBatches,
+            batches: deriveBatchAssignments(resolvedBatches, coreData.students),
             matches: resolvedMatches,
+            feePackages: resolvedFeePackages,
+            feeRecords: resolvedFeeRecords,
+            paymentHistory: resolvedPaymentHistory,
           };
         });
       } else if (cmsRes.ok && cmsRes.data) {
-        setState((prev) =>
-          mergeLoadedState({
+        commitState((prev) => {
+          const merged = mergeLoadedState({
             ...(cmsRes.data as Partial<AcademyPersistedState>),
             students: prev.students,
             applications: prev.applications,
-          }),
-        );
+          });
+          return {
+            ...merged,
+            batches: deriveBatchAssignments(merged.batches, merged.students),
+          };
+        });
       }
 
       if (errorMessages.length > 0) {
@@ -1521,7 +1536,135 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsSyncing(false);
     }
-  }, []);
+  }, [commitState]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !rawSupabase) return;
+    let active = true;
+    void Promise.all([
+      fetchSupabaseCmsSnapshot(),
+      fetchPublicSupabaseMatches(),
+      rawSupabase.auth.getSession(),
+    ]).then(([cmsRes, matchesRes, sessionRes]) => {
+      if (!active) return;
+
+      if (matchesRes.ok && matchesRes.data) {
+        matchesTableAvailableRef.current = matchesRes.data.matchesTableAvailable;
+      }
+
+      if (cmsRes.ok && cmsRes.data) {
+        commitState((prev) => {
+          const merged = mergeLoadedState({
+            ...(cmsRes.data as Partial<AcademyPersistedState>),
+            students: prev.students,
+            applications: prev.applications,
+          });
+          let resolvedMatches = merged.matches;
+          if (matchesRes.ok && matchesRes.data?.matches) {
+            const cmsById = new Map(merged.matches.map((m) => [m.id, m]));
+            const dbMatches = matchesRes.data.matches.map((dbMatch) => {
+              const cmsMatch = cmsById.get(dbMatch.id);
+              return {
+                ...dbMatch,
+                imagePath: dbMatch.imagePath || cmsMatch?.imagePath,
+                imageTransform: dbMatch.imagePath
+                  ? dbMatch.imageTransform
+                  : cmsMatch?.imageTransform,
+                published:
+                  typeof cmsMatch?.published === 'boolean' ? cmsMatch.published : dbMatch.published,
+              };
+            });
+            const dbIds = new Set(dbMatches.map((m) => m.id));
+            const cmsOnly = merged.matches.filter((m) => !dbIds.has(m.id) && !isValidUuid(m.id));
+            resolvedMatches = [...dbMatches, ...cmsOnly];
+          }
+          return {
+            ...merged,
+            matches: resolvedMatches,
+            batches: deriveBatchAssignments(merged.batches, merged.students),
+          };
+        });
+      } else if (matchesRes.ok && matchesRes.data?.matches) {
+        commitState((prev) => ({
+          ...prev,
+          matches: matchesRes.data!.matches,
+        }));
+      }
+
+      if (sessionRes.data.session?.user) {
+        void syncCoreRecords();
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [commitState, syncCoreRecords]);
+
+  const persistCmsUpdate = useCallback(
+    async (
+      updater: (prev: AcademyPersistedState) => AcademyPersistedState,
+    ): Promise<RepositoryActionResult> => {
+      const nextState = updater(stateRef.current);
+
+      if (isSupabaseConfigured) {
+        setDbError(null);
+        const res = await saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+        if (!res.ok) {
+          const msg = res.schemaMissingHint
+            ? `${res.error} — Ensure the public.site_settings table and admin RLS policy exist in Supabase.`
+            : (res.error ?? 'Failed to save changes to Supabase.');
+          setDbError(msg);
+          return { ok: false, error: msg, schemaMissingHint: res.schemaMissingHint };
+        }
+        commitState(nextState);
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+        return { ok: true, localOnly: false };
+      }
+
+      commitState(nextState);
+      return { ok: true, localOnly: true };
+    },
+    [commitState],
+  );
+
+  const persistSiteSettings = useCallback(
+    async (
+      updater: (prev: AcademySiteSettings) => AcademySiteSettings,
+    ): Promise<RepositoryActionResult> => {
+      return persistCmsUpdate((prev) => {
+        const nextSettings = updater(prev.siteSettings);
+        const cleanedSettings =
+          nextSettings.pageHeroBackgrounds && 'home' in nextSettings.pageHeroBackgrounds
+            ? (() => {
+                const { home: _discarded, ...restHeroes } = nextSettings.pageHeroBackgrounds;
+                return {
+                  ...nextSettings,
+                  pageHeroBackgrounds: restHeroes,
+                };
+              })()
+            : nextSettings;
+
+        return {
+          ...prev,
+          siteSettings: cleanedSettings,
+        };
+      });
+    },
+    [persistCmsUpdate],
+  );
+
+  function updateSlice<K extends keyof AcademyPersistedState>(
+    key: K,
+    updater:
+      | AcademyPersistedState[K]
+      | ((prev: AcademyPersistedState[K]) => AcademyPersistedState[K]),
+  ) {
+    commitState((prev) => ({
+      ...prev,
+      [key]: typeof updater === 'function' ? updater(prev[key]) : updater,
+    }));
+  }
 
   async function submitAdmission(
     input: RegistrationSubmitInput,
@@ -1591,7 +1734,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     if (isSupabaseConfigured) {
       setDbError(null);
       const selectedBatch = input.batchId
-        ? state.batches.find((b) => b.id === input.batchId)
+        ? stateRef.current.batches.find((b) => b.id === input.batchId)
         : undefined;
       const res = await upsertSupabaseStudent(input, existingId, {
         batchIsDatabaseBacked: selectedBatch ? selectedBatch.isDatabaseBacked : undefined,
@@ -1601,28 +1744,37 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         return res;
       }
       const saved = res.data;
-      setState((prev) => ({
-        ...prev,
-        students: existingId
+      commitState((prev) => {
+        const nextStudents = existingId
           ? prev.students.map((s) => (s.id === existingId ? saved : s))
-          : [saved, ...prev.students],
-      }));
+          : [saved, ...prev.students];
+        return {
+          ...prev,
+          students: nextStudents,
+          batches: deriveBatchAssignments(prev.batches, nextStudents),
+        };
+      });
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       return res;
     }
 
     if (existingId) {
       let updatedRecord: AdminStudent | undefined;
-      setState((prev) => ({
-        ...prev,
-        students: prev.students.map((item) => {
+      commitState((prev) => {
+        const nextStudents = prev.students.map((item) => {
           if (item.id === existingId) {
             updatedRecord = { ...item, ...input };
             return updatedRecord;
           }
           return item;
-        }),
-      }));
-      return { ok: true, data: updatedRecord };
+        });
+        return {
+          ...prev,
+          students: nextStudents,
+          batches: deriveBatchAssignments(prev.batches, nextStudents),
+        };
+      });
+      return { ok: true, data: updatedRecord, localOnly: true };
     }
 
     const localStudent: AdminStudent = {
@@ -1634,8 +1786,15 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       }),
       ...input,
     };
-    setState((prev) => ({ ...prev, students: [localStudent, ...prev.students] }));
-    return { ok: true, data: localStudent };
+    commitState((prev) => {
+      const nextStudents = [localStudent, ...prev.students];
+      return {
+        ...prev,
+        students: nextStudents,
+        batches: deriveBatchAssignments(prev.batches, nextStudents),
+      };
+    });
+    return { ok: true, data: localStudent, localOnly: true };
   }
 
   async function removeStudent(id: string): Promise<RepositoryActionResult> {
@@ -1645,12 +1804,26 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         setDbError(res.error ?? 'Failed to remove student.');
         return res;
       }
+      commitState((prev) => {
+        const nextStudents = prev.students.filter((s) => s.id !== id);
+        return {
+          ...prev,
+          students: nextStudents,
+          batches: deriveBatchAssignments(prev.batches, nextStudents),
+        };
+      });
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      return { ok: true, localOnly: false };
     }
-    setState((prev) => ({
-      ...prev,
-      students: prev.students.filter((s) => s.id !== id),
-    }));
-    return { ok: true };
+    commitState((prev) => {
+      const nextStudents = prev.students.filter((s) => s.id !== id);
+      return {
+        ...prev,
+        students: nextStudents,
+        batches: deriveBatchAssignments(prev.batches, nextStudents),
+      };
+    });
+    return { ok: true, localOnly: true };
   }
 
   async function saveBatch(
@@ -1660,7 +1833,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     if (isSupabaseConfigured) {
       setDbError(null);
       const existingBatch = existingId
-        ? state.batches.find((b) => b.id === existingId)
+        ? stateRef.current.batches.find((b) => b.id === existingId)
         : undefined;
       const res = await upsertSupabaseBatch(input, existingId, {
         isDatabaseBacked: existingBatch?.isDatabaseBacked,
@@ -1670,7 +1843,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         return res;
       }
       const saved = res.data;
-      setState((prev) => {
+      const nextState = commitState((prev) => {
         const nextBatches = existingId
           ? prev.batches.map((b) => (b.id === existingId ? saved : b))
           : [saved, ...prev.batches];
@@ -1683,15 +1856,19 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
                   : s,
               )
             : prev.students;
-        const nextState: AcademyPersistedState = {
+        return {
           ...prev,
-          batches: nextBatches,
+          batches: deriveBatchAssignments(nextBatches, nextStudents),
           students: nextStudents,
         };
-        scheduleCmsPersist(nextState);
-        return nextState;
       });
-      return res;
+      void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      return {
+        ok: true,
+        data: nextState.batches.find((b) => b.id === saved.id) ?? saved,
+        localOnly: false,
+      };
     }
 
     const localId = existingId || `batch-${Date.now()}`;
@@ -1700,7 +1877,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       ...input,
       isDatabaseBacked: false,
     };
-    setState((prev) => {
+    commitState((prev) => {
       const nextBatches = existingId
         ? prev.batches.map((b) => (b.id === existingId ? localBatch : b))
         : [localBatch, ...prev.batches];
@@ -1711,11 +1888,11 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         : prev.students;
       return {
         ...prev,
-        batches: nextBatches,
+        batches: deriveBatchAssignments(nextBatches, nextStudents),
         students: nextStudents,
       };
     });
-    return { ok: true, data: localBatch };
+    return { ok: true, data: localBatch, localOnly: true };
   }
 
   async function removeBatch(id: string): Promise<RepositoryActionResult> {
@@ -1726,19 +1903,38 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         setDbError(res.error ?? 'Failed to remove batch.');
         return res;
       }
-    }
-    setState((prev) => {
-      const nextState: AcademyPersistedState = {
-        ...prev,
-        batches: prev.batches.filter((b) => b.id !== id),
-        students: prev.students.map((s) =>
+      const nextState = commitState((prev) => {
+        const nextStudents = prev.students.map((s) =>
           s.batchId === id ? { ...s, batchId: '', batchName: 'Unassigned' } : s,
+        );
+        return {
+          ...prev,
+          batches: deriveBatchAssignments(
+            prev.batches.filter((b) => b.id !== id),
+            nextStudents,
+          ),
+          students: nextStudents,
+        };
+      });
+      void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      return { ok: true, localOnly: false };
+    }
+
+    commitState((prev) => {
+      const nextStudents = prev.students.map((s) =>
+        s.batchId === id ? { ...s, batchId: '', batchName: 'Unassigned' } : s,
+      );
+      return {
+        ...prev,
+        batches: deriveBatchAssignments(
+          prev.batches.filter((b) => b.id !== id),
+          nextStudents,
         ),
+        students: nextStudents,
       };
-      scheduleCmsPersist(nextState);
-      return nextState;
     });
-    return { ok: true };
+    return { ok: true, localOnly: true };
   }
 
   async function saveMatch(
@@ -1750,17 +1946,15 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       const res = await upsertSupabaseMatch(input, existingId);
       if (res.ok && res.data) {
         const saved = res.data;
-        setState((prev) => {
-          const nextState: AcademyPersistedState = {
-            ...prev,
-            matches: existingId
-              ? prev.matches.map((m) => (m.id === existingId ? saved : m))
-              : [saved, ...prev.matches],
-          };
-          scheduleCmsPersist(nextState);
-          return nextState;
-        });
-        return res;
+        const nextState = commitState((prev) => ({
+          ...prev,
+          matches: existingId
+            ? prev.matches.map((m) => (m.id === existingId ? saved : m))
+            : [saved, ...prev.matches],
+        }));
+        void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+        return { ...res, localOnly: false };
       }
       if (!res.schemaMissingHint) {
         setDbError(res.error ?? 'Failed to save match.');
@@ -1772,17 +1966,27 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       id: existingId || `match-${Date.now()}`,
       ...input,
     };
-    setState((prev) => {
-      const nextState: AcademyPersistedState = {
+
+    if (isSupabaseConfigured) {
+      const cmsRes = await persistCmsUpdate((prev) => ({
         ...prev,
         matches: existingId
           ? prev.matches.map((m) => (m.id === existingId ? matchRecord : m))
           : [matchRecord, ...prev.matches],
-      };
-      scheduleCmsPersist(nextState);
-      return nextState;
-    });
-    return { ok: true, data: matchRecord };
+      }));
+      if (!cmsRes.ok) {
+        return { ok: false, error: cmsRes.error, schemaMissingHint: cmsRes.schemaMissingHint };
+      }
+      return { ok: true, data: matchRecord, localOnly: false };
+    }
+
+    commitState((prev) => ({
+      ...prev,
+      matches: existingId
+        ? prev.matches.map((m) => (m.id === existingId ? matchRecord : m))
+        : [matchRecord, ...prev.matches],
+    }));
+    return { ok: true, data: matchRecord, localOnly: true };
   }
 
   async function removeMatch(id: string): Promise<RepositoryActionResult> {
@@ -1793,16 +1997,255 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         setDbError(res.error ?? 'Failed to remove match.');
         return res;
       }
+      if (res.ok) {
+        const nextState = commitState((prev) => ({
+          ...prev,
+          matches: prev.matches.filter((m) => m.id !== id),
+        }));
+        void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+        return { ok: true, localOnly: false };
+      }
     }
-    setState((prev) => {
-      const nextState: AcademyPersistedState = {
+
+    if (isSupabaseConfigured) {
+      return persistCmsUpdate((prev) => ({
         ...prev,
         matches: prev.matches.filter((m) => m.id !== id),
-      };
-      scheduleCmsPersist(nextState);
-      return nextState;
-    });
-    return { ok: true };
+      }));
+    }
+
+    commitState((prev) => ({
+      ...prev,
+      matches: prev.matches.filter((m) => m.id !== id),
+    }));
+    return { ok: true, localOnly: true };
+  }
+
+  async function saveFeePackage(
+    input: Omit<AdminFeePackage, 'id'>,
+    existingId?: string,
+  ): Promise<RepositoryActionResult<AdminFeePackage>> {
+    if (isSupabaseConfigured) {
+      if (feeTablesAvailableRef.current !== false) {
+        const dbRes = await upsertSupabaseFeePackage(input, existingId);
+        if (dbRes.ok && dbRes.data) {
+          feeTablesAvailableRef.current = true;
+          const saved = dbRes.data;
+          const nextState = commitState((prev) => ({
+            ...prev,
+            feePackages: existingId
+              ? prev.feePackages.map((p) => (p.id === existingId ? saved : p))
+              : [saved, ...prev.feePackages],
+          }));
+          void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+          setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+          return { ok: true, data: saved, localOnly: false };
+        }
+        if (dbRes.tableMissing) {
+          feeTablesAvailableRef.current = false;
+        } else {
+          setDbError(dbRes.error ?? 'Failed to save fee package.');
+          return { ok: false, error: dbRes.error, schemaMissingHint: dbRes.schemaMissingHint };
+        }
+      }
+
+      const nextPkg: AdminFeePackage = { id: existingId || `pkg-${Date.now()}`, ...input };
+      const cmsRes = await persistCmsUpdate((prev) => ({
+        ...prev,
+        feePackages: existingId
+          ? prev.feePackages.map((p) => (p.id === existingId ? nextPkg : p))
+          : [nextPkg, ...prev.feePackages],
+      }));
+      if (!cmsRes.ok) {
+        return { ok: false, error: cmsRes.error, schemaMissingHint: cmsRes.schemaMissingHint };
+      }
+      return { ok: true, data: nextPkg, localOnly: false };
+    }
+
+    const localPkg: AdminFeePackage = { id: existingId || `pkg-${Date.now()}`, ...input };
+    commitState((prev) => ({
+      ...prev,
+      feePackages: existingId
+        ? prev.feePackages.map((p) => (p.id === existingId ? localPkg : p))
+        : [localPkg, ...prev.feePackages],
+    }));
+    return { ok: true, data: localPkg, localOnly: true };
+  }
+
+  async function removeFeePackage(id: string): Promise<RepositoryActionResult> {
+    if (isSupabaseConfigured) {
+      if (feeTablesAvailableRef.current !== false) {
+        const dbRes = await deleteSupabaseFeePackage(id);
+        if (dbRes.ok) {
+          feeTablesAvailableRef.current = true;
+          const nextState = commitState((prev) => ({
+            ...prev,
+            feePackages: prev.feePackages.filter((p) => p.id !== id),
+          }));
+          void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+          setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+          return { ok: true, localOnly: false };
+        }
+        if (dbRes.tableMissing) {
+          feeTablesAvailableRef.current = false;
+        } else {
+          setDbError(dbRes.error ?? 'Failed to delete fee package.');
+          return { ok: false, error: dbRes.error, schemaMissingHint: dbRes.schemaMissingHint };
+        }
+      }
+
+      return persistCmsUpdate((prev) => ({
+        ...prev,
+        feePackages: prev.feePackages.filter((p) => p.id !== id),
+      }));
+    }
+
+    commitState((prev) => ({
+      ...prev,
+      feePackages: prev.feePackages.filter((p) => p.id !== id),
+    }));
+    return { ok: true, localOnly: true };
+  }
+
+  async function saveFeeRecord(
+    input: Omit<AdminFeeRecord, 'id'>,
+    existingId?: string,
+  ): Promise<RepositoryActionResult<AdminFeeRecord>> {
+    if (isSupabaseConfigured) {
+      if (feeTablesAvailableRef.current !== false) {
+        const dbRes = await upsertSupabaseFeeRecord(input, existingId);
+        if (dbRes.ok && dbRes.data) {
+          feeTablesAvailableRef.current = true;
+          const saved = dbRes.data;
+          const nextState = commitState((prev) => ({
+            ...prev,
+            feeRecords: existingId
+              ? prev.feeRecords.map((r) => (r.id === existingId ? saved : r))
+              : [saved, ...prev.feeRecords],
+          }));
+          void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+          setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+          return { ok: true, data: saved, localOnly: false };
+        }
+        if (dbRes.tableMissing) {
+          feeTablesAvailableRef.current = false;
+        } else {
+          setDbError(dbRes.error ?? 'Failed to save fee record.');
+          return { ok: false, error: dbRes.error, schemaMissingHint: dbRes.schemaMissingHint };
+        }
+      }
+
+      const nextRec: AdminFeeRecord = { id: existingId || `fee-${Date.now()}`, ...input };
+      const cmsRes = await persistCmsUpdate((prev) => ({
+        ...prev,
+        feeRecords: existingId
+          ? prev.feeRecords.map((r) => (r.id === existingId ? nextRec : r))
+          : [nextRec, ...prev.feeRecords],
+      }));
+      if (!cmsRes.ok) {
+        return { ok: false, error: cmsRes.error, schemaMissingHint: cmsRes.schemaMissingHint };
+      }
+      return { ok: true, data: nextRec, localOnly: false };
+    }
+
+    const localRec: AdminFeeRecord = { id: existingId || `fee-${Date.now()}`, ...input };
+    commitState((prev) => ({
+      ...prev,
+      feeRecords: existingId
+        ? prev.feeRecords.map((r) => (r.id === existingId ? localRec : r))
+        : [localRec, ...prev.feeRecords],
+    }));
+    return { ok: true, data: localRec, localOnly: true };
+  }
+
+  async function logFeePayment(
+    recordId: string,
+    amountPlaceholder: string,
+    methodPlaceholder: string,
+    notes: string,
+  ): Promise<RepositoryActionResult<{ record: AdminFeeRecord; payment: AdminPaymentHistoryItem }>> {
+    const target = stateRef.current.feeRecords.find((r) => r.id === recordId);
+    if (!target) {
+      return { ok: false, error: 'Selected invoice record could not be found.' };
+    }
+
+    const updatedRecordPayload: Omit<AdminFeeRecord, 'id'> = {
+      invoiceCode: target.invoiceCode,
+      studentName: target.studentName,
+      program: target.program,
+      packageName: target.packageName,
+      amountPlaceholder: target.amountPlaceholder,
+      dueDateLabel: target.dueDateLabel,
+      status: 'Paid',
+      lastPaymentNote: notes.trim() || 'Payment recorded.',
+    };
+
+    const paymentPayload: Omit<AdminPaymentHistoryItem, 'id'> = {
+      invoiceCode: target.invoiceCode,
+      studentName: target.studentName,
+      amountPlaceholder: amountPlaceholder.trim() || target.amountPlaceholder,
+      methodPlaceholder: methodPlaceholder.trim(),
+      recordedLabel: new Date().toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      }),
+      notes: notes.trim() || 'Recorded by academy administrator.',
+    };
+
+    if (isSupabaseConfigured) {
+      if (feeTablesAvailableRef.current !== false) {
+        const recRes = await upsertSupabaseFeeRecord(updatedRecordPayload, target.id);
+        if (recRes.ok && recRes.data) {
+          const payRes = await insertSupabasePayment(paymentPayload);
+          if (payRes.ok && payRes.data) {
+            feeTablesAvailableRef.current = true;
+            const savedRec = recRes.data;
+            const savedPay = payRes.data;
+            const nextState = commitState((prev) => ({
+              ...prev,
+              feeRecords: prev.feeRecords.map((r) => (r.id === target.id ? savedRec : r)),
+              paymentHistory: [savedPay, ...prev.paymentHistory],
+            }));
+            void saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+            setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+            return { ok: true, data: { record: savedRec, payment: savedPay }, localOnly: false };
+          }
+          if (!payRes.tableMissing) {
+            setDbError(payRes.error ?? 'Failed to record payment entry.');
+            return { ok: false, error: payRes.error, schemaMissingHint: payRes.schemaMissingHint };
+          }
+          feeTablesAvailableRef.current = false;
+        } else if (recRes.tableMissing) {
+          feeTablesAvailableRef.current = false;
+        } else {
+          setDbError(recRes.error ?? 'Failed to update invoice payment status.');
+          return { ok: false, error: recRes.error, schemaMissingHint: recRes.schemaMissingHint };
+        }
+      }
+
+      const savedRec: AdminFeeRecord = { id: target.id, ...updatedRecordPayload };
+      const savedPay: AdminPaymentHistoryItem = { id: `pay-${Date.now()}`, ...paymentPayload };
+      const cmsRes = await persistCmsUpdate((prev) => ({
+        ...prev,
+        feeRecords: prev.feeRecords.map((r) => (r.id === target.id ? savedRec : r)),
+        paymentHistory: [savedPay, ...prev.paymentHistory],
+      }));
+      if (!cmsRes.ok) {
+        return { ok: false, error: cmsRes.error, schemaMissingHint: cmsRes.schemaMissingHint };
+      }
+      return { ok: true, data: { record: savedRec, payment: savedPay }, localOnly: false };
+    }
+
+    const localRec: AdminFeeRecord = { id: target.id, ...updatedRecordPayload };
+    const localPay: AdminPaymentHistoryItem = { id: `pay-${Date.now()}`, ...paymentPayload };
+    commitState((prev) => ({
+      ...prev,
+      feeRecords: prev.feeRecords.map((r) => (r.id === target.id ? localRec : r)),
+      paymentHistory: [localPay, ...prev.paymentHistory],
+    }));
+    return { ok: true, data: { record: localRec, payment: localPay }, localOnly: true };
   }
 
   async function reviewAdmission(
@@ -1816,15 +2259,16 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         setDbError(res.error ?? 'Failed to update admission status.');
         return res;
       }
-      setState((prev) => ({
+      commitState((prev) => ({
         ...prev,
         applications: prev.applications.map((a) => (a.id === id ? res.data! : a)),
       }));
-      return res;
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      return { ...res, localOnly: false };
     }
 
     let updated: AdminApplication | undefined;
-    setState((prev) => ({
+    commitState((prev) => ({
       ...prev,
       applications: prev.applications.map((a) => {
         if (a.id === id) {
@@ -1834,14 +2278,14 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         return a;
       }),
     }));
-    return { ok: true, data: updated };
+    return { ok: true, data: updated, localOnly: true };
   }
 
   async function convertAdmissionToStudent(
     app: AdminApplication,
     batch?: AdminBatch | null,
   ): Promise<RepositoryActionResult<AdminStudent>> {
-    const nextCode = `SK-${String(state.students.length + 1).padStart(4, '0')}`;
+    const nextCode = `SK-${String(stateRef.current.students.length + 1).padStart(4, '0')}`;
     const studentPayload: Omit<AdminStudent, 'id' | 'joinedLabel'> = {
       studentCode: nextCode,
       fullName: app.applicantName,
@@ -1868,13 +2312,13 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     if (isSupabaseConfigured) {
       const admRes = await updateSupabaseAdmission(app.id, { convertedToStudent: true });
       if (admRes.ok && admRes.data) {
-        setState((prev) => ({
+        commitState((prev) => ({
           ...prev,
           applications: prev.applications.map((a) => (a.id === app.id ? admRes.data! : a)),
         }));
       }
     } else {
-      setState((prev) => ({
+      commitState((prev) => ({
         ...prev,
         applications: prev.applications.map((a) =>
           a.id === app.id ? { ...a, convertedToStudent: true } : a,
@@ -1919,8 +2363,14 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         removeMatch,
         reviewAdmission,
         convertAdmissionToStudent,
-        updateSiteSettings: (updater) =>
-          setState((prev) => {
+        persistCmsUpdate,
+        persistSiteSettings,
+        saveFeePackage,
+        removeFeePackage,
+        saveFeeRecord,
+        logFeePayment,
+        updateSiteSettings: (updater) => {
+          commitState((prev) => {
             const nextSettings = updater(prev.siteSettings);
             const cleanedSettings =
               nextSettings.pageHeroBackgrounds && 'home' in nextSettings.pageHeroBackgrounds
@@ -1933,13 +2383,12 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
                   })()
                 : nextSettings;
 
-            const nextState: AcademyPersistedState = {
+            return {
               ...prev,
               siteSettings: cleanedSettings,
             };
-            scheduleCmsPersist(nextState);
-            return nextState;
-          }),
+          });
+        },
         setCoaches: (u) => updateSlice('coaches', u),
         setPrograms: (u) => updateSlice('programs', u),
         setBatches: (u) => updateSlice('batches', u),

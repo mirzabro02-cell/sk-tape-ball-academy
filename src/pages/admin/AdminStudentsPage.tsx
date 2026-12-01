@@ -216,9 +216,11 @@ export function AdminStudentsPage() {
 
       showToast(
         editingStudent ? 'Student Updated' : 'Student Added',
-        editingStudent
-          ? `${payload.fullName} saved.`
-          : `${payload.fullName} added to academy roster.`,
+        res.localOnly
+          ? `${payload.fullName} saved locally (Local Preview Mode — not synced to Supabase).`
+          : editingStudent
+            ? `${payload.fullName} saved to Supabase.`
+            : `${payload.fullName} added to Supabase roster.`,
       );
       setFormOpen(false);
     } finally {
@@ -278,7 +280,12 @@ export function AdminStudentsPage() {
         setAssignError(res.error ?? 'Unable to update batch assignment.');
         return;
       }
-      showToast('Placement Updated', `${assignStudent.fullName} assigned to ${assignProgram}.`);
+      showToast(
+        'Placement Updated',
+        res.localOnly
+          ? `${assignStudent.fullName} assigned locally (Local Preview Mode).`
+          : `${assignStudent.fullName} assigned to ${assignProgram} in Supabase.`,
+      );
       setAssignStudent(null);
     } finally {
       setIsSaving(false);
@@ -700,16 +707,22 @@ export function AdminStudentsPage() {
       <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (!deleteTarget) return;
+        onConfirm={async () => {
+          if (!deleteTarget) return true;
           const target = deleteTarget;
-          void removeStudent(target.id).then((res) => {
-            if (res.ok) {
-              showToast('Student Removed', `${target.fullName} removed from roster.`, 'warning');
-            } else {
-              showToast('Remove Failed', res.error ?? 'Could not remove student.', 'warning');
-            }
-          });
+          const res = await removeStudent(target.id);
+          if (!res.ok) {
+            showToast('Remove Failed', res.error ?? 'Could not remove student.', 'warning');
+            return false;
+          }
+          showToast(
+            'Student Removed',
+            res.localOnly
+              ? `${target.fullName} removed locally (Local Preview Mode).`
+              : `${target.fullName} removed from Supabase roster.`,
+            'warning',
+          );
+          return true;
         }}
         title="Remove Student Record"
         message={`Remove ${deleteTarget?.fullName ?? 'this student'} from the academy roster?`}

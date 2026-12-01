@@ -176,7 +176,11 @@ export function AdminMatchesPage() {
 
       showToast(
         editing ? 'Match Updated' : 'Match Created',
-        editing ? `${cleanedTitle} saved.` : `${cleanedTitle} added to schedule.`,
+        res.localOnly
+          ? `${cleanedTitle} saved locally (Local Preview Mode).`
+          : editing
+            ? `${cleanedTitle} saved to Supabase.`
+            : `${cleanedTitle} added to Supabase schedule.`,
       );
       setFormOpen(false);
     } finally {
@@ -213,7 +217,12 @@ export function AdminMatchesPage() {
         showToast('Save Failed', res.error ?? 'Could not update scorecard.', 'warning');
         return;
       }
-      showToast('Scorecard Saved', `${scorecardMatch.title} marked Completed.`);
+      showToast(
+        'Scorecard Saved',
+        res.localOnly
+          ? `${scorecardMatch.title} marked Completed locally (Local Preview Mode).`
+          : `${scorecardMatch.title} scorecard saved to Supabase.`,
+      );
       setScorecardMatch(null);
     } finally {
       setIsSaving(false);
@@ -230,7 +239,9 @@ export function AdminMatchesPage() {
     }
     showToast(
       nextPublished ? 'Match Published' : 'Match Hidden',
-      `${m.title} visibility updated.`,
+      res.localOnly
+        ? `${m.title} visibility updated locally (Local Preview Mode).`
+        : `${m.title} visibility saved to Supabase.`,
       'info',
     );
   }
@@ -548,16 +559,22 @@ export function AdminMatchesPage() {
       <AdminConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (!deleteTarget) return;
+        onConfirm={async () => {
+          if (!deleteTarget) return true;
           const target = deleteTarget;
-          void removeMatch(target.id).then((res) => {
-            if (res.ok) {
-              showToast('Match Deleted', `${target.title} removed.`, 'warning');
-            } else {
-              showToast('Delete Failed', res.error ?? 'Could not remove match.', 'warning');
-            }
-          });
+          const res = await removeMatch(target.id);
+          if (!res.ok) {
+            showToast('Delete Failed', res.error ?? 'Could not remove match.', 'warning');
+            return false;
+          }
+          showToast(
+            'Match Deleted',
+            res.localOnly
+              ? `${target.title} removed locally (Local Preview Mode).`
+              : `${target.title} removed from Supabase.`,
+            'warning',
+          );
+          return true;
         }}
         title="Delete Match / Event"
         message={`Remove "${deleteTarget?.title ?? ''}" from matches and events?`}
