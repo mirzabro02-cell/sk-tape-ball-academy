@@ -9,7 +9,7 @@
     "start": "tsx server.ts",
     "preview": "vite preview",
     "clean": "node scripts/clean.mjs",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
