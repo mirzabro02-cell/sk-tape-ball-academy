@@ -226,7 +226,7 @@ export function AdminDonutBreakdown({
   );
 
   return (
-    <div className="space-y-3">
+    <div className="@container space-y-3">
       <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#F5F7FA] border border-[#E2E8F0] dark:bg-[#07152C] dark:border-white/10">
         {segments.map((seg) => {
           const pct = (seg.count / total) * 100;
@@ -241,22 +241,23 @@ export function AdminDonutBreakdown({
         })}
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 @[480px]:grid-cols-3">
         {segments.map((seg) => {
           const pct = Math.round((seg.count / total) * 100);
           return (
             <div
               key={seg.label}
-              className="flex items-center justify-between rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA]/70 px-3 py-2 text-xs dark:border-white/10 dark:bg-[#162B4D]/70"
+              className="flex min-w-0 items-center justify-between gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA]/70 px-3 py-2 text-xs dark:border-white/10 dark:bg-[#162B4D]/70"
             >
-              <span className="inline-flex items-center gap-2 font-medium text-[#07152C] dark:text-[#E2E8F0]">
+              <span className="inline-flex min-w-0 items-center gap-2 font-medium text-[#07152C] dark:text-[#E2E8F0]">
                 <span
                   className="h-2.5 w-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: seg.color }}
+                  aria-hidden="true"
                 />
-                <span>{seg.label}</span>
+                <span className="truncate">{seg.label}</span>
               </span>
-              <span className="font-mono font-bold text-[#07152C] dark:text-white tabular-nums">
+              <span className="shrink-0 whitespace-nowrap font-mono font-bold text-[#07152C] dark:text-white tabular-nums">
                 {seg.count} ({pct}%)
               </span>
             </div>

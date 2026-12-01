@@ -2,7 +2,6 @@ import {
   initSupabaseClient,
   isSupabaseConfigured,
   rawSupabase,
-  supabase,
 } from '@/src/services/supabaseClient';
 import type {
   AdminApplication,
@@ -436,33 +435,69 @@ export async function lookupSupabaseApplicationStatus(
   };
 }
 
-async function verifyAdminSupabaseClient(): Promise<RepositoryActionResult> {
+interface VerifiedAdminClient {
+  client: NonNullable<typeof rawSupabase>;
+  userId: string;
+  hasSessionJwt: boolean;
+  adminProfilePassed: boolean;
+}
+
+async function verifyAdminSupabaseClient(
+  operation: 'insert' | 'update' | 'delete',
+): Promise<RepositoryActionResult<VerifiedAdminClient>> {
   await initSupabaseClient();
 
-  if (!isSupabaseConfigured || !rawSupabase) {
+  const client = rawSupabase;
+  if (!isSupabaseConfigured || !client) {
     return { ok: false, error: 'Supabase is not configured.' };
   }
 
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
+  const [sessionRes, userRes] = await Promise.all([
+    client.auth.getSession(),
+    client.auth.getUser(),
+  ]);
 
-  if (userError || !user) {
+  const session = sessionRes.data.session;
+  const user = userRes.data.user;
+  const hasSessionJwt = Boolean(session?.access_token);
+
+  if (
+    sessionRes.error ||
+    userRes.error ||
+    !user ||
+    !hasSessionJwt ||
+    session?.user?.id !== user.id
+  ) {
+    console.warn('[Supabase students auth check failed]', {
+      operation,
+      userId: user?.id ?? session?.user?.id ?? null,
+      hasSessionJwt,
+      adminProfilePassed: false,
+      code: userRes.error?.code ?? sessionRes.error?.code ?? null,
+    });
     return {
       ok: false,
       error:
-        'Your administrator session is missing or has expired. Sign in again on /sk-portal/login before saving student records.',
+        'Your authenticated administrator session is missing or expired. Sign in again on /sk-portal/login before saving student records.',
     };
   }
 
-  const { data: profile, error: profileError } = await supabase
+  const { data: profile, error: profileError } = await client
     .from('profiles')
     .select('id, role')
     .eq('id', user.id)
     .maybeSingle();
 
   if (profileError) {
+    console.warn('[Supabase students profile check failed]', {
+      operation,
+      userId: user.id,
+      hasSessionJwt,
+      adminProfilePassed: false,
+      code: profileError.code ?? null,
+      details: profileError.details ?? null,
+      hint: profileError.hint ?? null,
+    });
     return {
       ok: false,
       error: `Unable to verify administrator profile in public.profiles: ${profileError.message}`,
@@ -470,31 +505,74 @@ async function verifyAdminSupabaseClient(): Promise<RepositoryActionResult> {
     };
   }
 
-  if (!profile) {
+  if (!profile || profile.role !== 'admin') {
+    console.warn('[Supabase students admin role check failed]', {
+      operation,
+      userId: user.id,
+      hasSessionJwt,
+      adminProfilePassed: false,
+      hasProfileRow: Boolean(profile),
+    });
     return {
       ok: false,
-      error:
-        'Administrator profile missing: no matching row was found in public.profiles for the signed-in user.',
+      error: !profile
+        ? 'Administrator profile missing: no matching row was found in public.profiles for the signed-in user.'
+        : 'Permission denied: your public.profiles row must have role = "admin" to manage student records.',
     };
   }
 
-  if (profile.role !== 'admin') {
-    return {
-      ok: false,
-      error:
-        'Permission denied: your public.profiles row must have role = "admin" to manage student records.',
-    };
+  return {
+    ok: true,
+    data: {
+      client,
+      userId: user.id,
+      hasSessionJwt,
+      adminProfilePassed: true,
+    },
+  };
+}
+
+function formatSanitizedStudentWriteError(
+  operation: 'insert' | 'update' | 'delete',
+  verified: VerifiedAdminClient,
+  error: {
+    code?: string | null;
+    message?: string | null;
+    details?: string | null;
+    hint?: string | null;
+  } | null,
+): string {
+  const baseMessage = error?.message ?? 'Failed to persist student record in Supabase.';
+  const isRlsError =
+    error?.code === '42501' || baseMessage.toLowerCase().includes('row-level security');
+
+  const metaParts = [
+    `operation=${operation}`,
+    `userId=${verified.userId}`,
+    `adminProfilePassed=${verified.adminProfilePassed}`,
+    `sessionJwtAttached=${verified.hasSessionJwt}`,
+    ...(error?.code ? [`code=${error.code}`] : []),
+    ...(error?.details ? [`details=${error.details}`] : []),
+    ...(error?.hint ? [`hint=${error.hint}`] : []),
+  ];
+
+  if (isRlsError && operation === 'insert') {
+    return `${baseMessage} [${metaParts.join(', ')}] — Note: .insert().select('*') executes INSERT ... RETURNING *, which requires both an admin INSERT policy and an admin SELECT policy on public.students.`;
   }
 
-  return { ok: true };
+  return `${baseMessage} [${metaParts.join(', ')}]`;
 }
 
 export async function upsertSupabaseStudent(
   student: Omit<AdminStudent, 'id' | 'joinedLabel'>,
   existingId?: string,
 ): Promise<RepositoryActionResult<AdminStudent>> {
-  const authCheck = await verifyAdminSupabaseClient();
-  if (!authCheck.ok) {
+  const normalizedBatchId = normalizeNullableUuid(student.batchId);
+  const normalizedExistingId = normalizeNullableUuid(existingId);
+  const operation: 'insert' | 'update' = normalizedExistingId ? 'update' : 'insert';
+
+  const authCheck = await verifyAdminSupabaseClient(operation);
+  if (!authCheck.ok || !authCheck.data) {
     return {
       ok: false,
       error: authCheck.error,
@@ -502,8 +580,7 @@ export async function upsertSupabaseStudent(
     };
   }
 
-  const normalizedBatchId = normalizeNullableUuid(student.batchId);
-  const normalizedExistingId = normalizeNullableUuid(existingId);
+  const { client } = authCheck.data;
   const normalizedBatchName = normalizedBatchId
     ? student.batchName.trim() || 'Unassigned'
     : 'Unassigned';
@@ -522,26 +599,43 @@ export async function upsertSupabaseStudent(
     notes: student.notes,
   };
 
-  const query = normalizedExistingId
-    ? supabase
-        .from('students')
-        .update(payload)
-        .eq('id', normalizedExistingId)
-        .select('*')
-        .single()
-    : supabase.from('students').insert(payload).select('*').single();
+  const query =
+    operation === 'update' && normalizedExistingId
+      ? client
+          .from('students')
+          .update(payload)
+          .eq('id', normalizedExistingId)
+          .select('*')
+          .single()
+      : client.from('students').insert(payload).select('*').single();
 
   const { data, error } = await query;
   if (error || !data) {
-    const msg = error?.message ?? 'Failed to persist student record in Supabase.';
-    return { ok: false, error: msg, schemaMissingHint: isSchemaColumnOrTableError(msg) };
+    console.error('[Supabase students write failed]', {
+      operation,
+      returningSelect: true,
+      userId: authCheck.data.userId,
+      hasSessionJwt: authCheck.data.hasSessionJwt,
+      adminProfilePassed: authCheck.data.adminProfilePassed,
+      batchIdIsNull: normalizedBatchId === null,
+      code: error?.code ?? null,
+      message: error?.message ?? 'No row returned',
+      details: error?.details ?? null,
+      hint: error?.hint ?? null,
+    });
+    const rawMsg = error?.message ?? 'Failed to persist student record in Supabase.';
+    return {
+      ok: false,
+      error: formatSanitizedStudentWriteError(operation, authCheck.data, error),
+      schemaMissingHint: isSchemaColumnOrTableError(rawMsg),
+    };
   }
   return { ok: true, data: mapStudentRow(data as Record<string, unknown>, 0) };
 }
 
 export async function deleteSupabaseStudent(id: string): Promise<RepositoryActionResult> {
-  const authCheck = await verifyAdminSupabaseClient();
-  if (!authCheck.ok) {
+  const authCheck = await verifyAdminSupabaseClient('delete');
+  if (!authCheck.ok || !authCheck.data) {
     return {
       ok: false,
       error: authCheck.error,
@@ -552,8 +646,23 @@ export async function deleteSupabaseStudent(id: string): Promise<RepositoryActio
   if (!cleanId) {
     return { ok: false, error: 'Missing student ID.' };
   }
-  const { error } = await supabase.from('students').delete().eq('id', cleanId);
-  if (error) return { ok: false, error: error.message };
+  const { error } = await authCheck.data.client.from('students').delete().eq('id', cleanId);
+  if (error) {
+    console.error('[Supabase students delete failed]', {
+      operation: 'delete',
+      userId: authCheck.data.userId,
+      hasSessionJwt: authCheck.data.hasSessionJwt,
+      adminProfilePassed: authCheck.data.adminProfilePassed,
+      code: error.code ?? null,
+      message: error.message,
+      details: error.details ?? null,
+      hint: error.hint ?? null,
+    });
+    return {
+      ok: false,
+      error: formatSanitizedStudentWriteError('delete', authCheck.data, error),
+    };
+  }
   return { ok: true };
 }
 
