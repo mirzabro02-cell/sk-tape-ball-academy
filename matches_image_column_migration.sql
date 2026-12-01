@@ -1,69 +1,155 @@
 -- =============================================================================
--- SK TAPE BALL ACADEMY — MATCH IMAGES & ADMIN PROFILE NAME MIGRATION (UNEXECUTED)
+-- SK TAPE BALL ACADEMY — PUBLIC.MATCHES TABLE & RLS MIGRATION (UNEXECUTED)
 -- =============================================================================
 -- IMPORTANT:
 --   - This SQL file has NOT been executed against any database.
---   - Run the read-only inspection queries in Section 1 first in your Supabase
---     SQL Editor, then review Section 2 and Section 3 before executing anything.
---   - Reuses the existing `academy-media` bucket and its admin-only storage RLS
---     policies from PROPOSED_SCHEMA_EXTENSIONS.sql (no bucket permissions changed).
+--   - Inspection of the project schema (TASK4_v15_DATABASE_DIAGNOSTICS.sql,
+--     task4_migration_v15_reviewed_candidate.sql, PROPOSED_SCHEMA_EXTENSIONS.sql)
+--     and app services confirms no equivalent match/fixture table exists under
+--     another name in the baseline schema.
+--   - Creates ONLY public.matches with the exact fields used by AdminMatch,
+--     mapMatchRow, and upsertSupabaseMatch, plus public read & admin-only writes.
+--   - Does NOT insert sample match rows, touch unrelated tables, or depend on
+--     missing helper functions such as public.is_academy_admin().
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
--- 1. READ-ONLY INSPECTION QUERIES (run first to check live schema & policies)
+-- 1. OPTIONAL READ-ONLY CHECK: Verify no equivalent table exists in live DB
 -- -----------------------------------------------------------------------------
--- Check whether public.matches exists and list its current columns:
-SELECT column_name, data_type, is_nullable, column_default
-FROM information_schema.columns
+SELECT table_schema, table_name
+FROM information_schema.tables
 WHERE table_schema = 'public'
-  AND table_name = 'matches'
-ORDER BY ordinal_position;
-
--- Check existing RLS policies on public.matches, public.profiles, and storage.objects:
-SELECT schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check
-FROM pg_policies
-WHERE (schemaname = 'public' AND tablename IN ('matches', 'profiles'))
-   OR (schemaname = 'storage' AND tablename = 'objects' AND policyname LIKE 'academy_media%')
-ORDER BY schemaname, tablename, policyname;
-
--- Verify the existing academy-media storage bucket:
-SELECT id, name, public
-FROM storage.buckets
-WHERE id = 'academy-media';
+  AND table_type = 'BASE TABLE'
+  AND table_name ~* '(match|fixture|event|game|tournament|league)'
+ORDER BY table_name;
 
 
 -- -----------------------------------------------------------------------------
--- 2. MINIMAL MATCH IMAGE COLUMNS MIGRATION (public.matches)
---    PROPOSED_SCHEMA_EXTENSIONS.sql defined public.matches without any image
---    column, whereas coaches/programs/achievements use image_url + image_transform.
---    If public.matches does not exist yet in the live database, create it first
---    from PROPOSED_SCHEMA_EXTENSIONS.sql Section 4 (with matches_admin_all RLS).
+-- 2. MINIMAL TABLE CREATION: public.matches
 -- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.matches (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title TEXT NOT NULL,
+  match_type TEXT NOT NULL CHECK (
+    match_type IN ('Practice Match', 'Inter-Batch Challenge', 'Night Tape Ball Event')
+  ),
+  academy_team TEXT NOT NULL,
+  opponent_team TEXT NOT NULL,
+  event_date TEXT NOT NULL,
+  location_label TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'Upcoming' CHECK (
+    status IN ('Upcoming', 'Completed', 'Postponed')
+  ),
+  academy_score TEXT NOT NULL DEFAULT '',
+  opponent_score TEXT NOT NULL DEFAULT '',
+  result_summary TEXT NOT NULL DEFAULT '',
+  image_url TEXT,
+  image_transform JSONB DEFAULT '{"fit":"cover","posX":50,"posY":50,"scale":1}'::jsonb,
+  published BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Ensure optional image & visibility columns exist if table was partially created
 ALTER TABLE public.matches
   ADD COLUMN IF NOT EXISTS image_url TEXT,
   ADD COLUMN IF NOT EXISTS image_transform JSONB
-    DEFAULT '{"fit":"cover","posX":50,"posY":50,"scale":1}'::jsonb;
+    DEFAULT '{"fit":"cover","posX":50,"posY":50,"scale":1}'::jsonb,
+  ADD COLUMN IF NOT EXISTS published BOOLEAN NOT NULL DEFAULT TRUE;
 
 
 -- -----------------------------------------------------------------------------
--- 3. OPTIONAL REVIEW CHECK: Admin Self-Name Update on public.profiles
---    The Admin Settings profile tab updates ONLY public.profiles.full_name for
---    the signed-in admin (id = auth.uid() AND role = 'admin').
---    Check Section 1 pg_policies output on public.profiles first; apply this
---    narrowly scoped UPDATE policy only if public.profiles lacks an admin
---    self-update policy.
+-- 3. LEAST-PRIVILEGE GRANTS & ROW LEVEL SECURITY (public read, admin-only write)
 -- -----------------------------------------------------------------------------
+ALTER TABLE public.matches ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.matches FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.matches TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.matches TO authenticated;
+
 DO $$ BEGIN
+  -- Public Matches page & visitors: read published matches only
   IF NOT EXISTS (
-    SELECT 1
-    FROM pg_policies
-    WHERE schemaname = 'public'
-      AND tablename = 'profiles'
-      AND policyname = 'profiles_admin_update_own_name'
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'matches' AND policyname = 'matches_public_select'
   ) THEN
-    CREATE POLICY profiles_admin_update_own_name ON public.profiles
+    CREATE POLICY matches_public_select ON public.matches
+      FOR SELECT TO anon, authenticated
+      USING (published = TRUE);
+  END IF;
+
+  -- Admins: read all matches (including hidden/unpublished records)
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'matches' AND policyname = 'matches_admin_select'
+  ) THEN
+    CREATE POLICY matches_admin_select ON public.matches
+      FOR SELECT TO authenticated
+      USING (
+        EXISTS (
+          SELECT 1
+          FROM public.profiles p
+          WHERE p.id = auth.uid()
+            AND p.role = 'admin'
+        )
+      );
+  END IF;
+
+  -- Admins: insert matches
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'matches' AND policyname = 'matches_admin_insert'
+  ) THEN
+    CREATE POLICY matches_admin_insert ON public.matches
+      FOR INSERT TO authenticated
+      WITH CHECK (
+        EXISTS (
+          SELECT 1
+          FROM public.profiles p
+          WHERE p.id = auth.uid()
+            AND p.role = 'admin'
+        )
+      );
+  END IF;
+
+  -- Admins: update matches
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'matches' AND policyname = 'matches_admin_update'
+  ) THEN
+    CREATE POLICY matches_admin_update ON public.matches
       FOR UPDATE TO authenticated
-      USING (id = auth.uid() AND role = 'admin')
-      WITH CHECK (id = auth.uid() AND role = 'admin');
+      USING (
+        EXISTS (
+          SELECT 1
+          FROM public.profiles p
+          WHERE p.id = auth.uid()
+            AND p.role = 'admin'
+        )
+      )
+      WITH CHECK (
+        EXISTS (
+          SELECT 1
+          FROM public.profiles p
+          WHERE p.id = auth.uid()
+            AND p.role = 'admin'
+        )
+      );
+  END IF;
+
+  -- Admins: delete matches
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'matches' AND policyname = 'matches_admin_delete'
+  ) THEN
+    CREATE POLICY matches_admin_delete ON public.matches
+      FOR DELETE TO authenticated
+      USING (
+        EXISTS (
+          SELECT 1
+          FROM public.profiles p
+          WHERE p.id = auth.uid()
+            AND p.role = 'admin'
+        )
+      );
   END IF;
 END $$;
