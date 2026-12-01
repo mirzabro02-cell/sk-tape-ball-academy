@@ -1,4 +1,9 @@
-import { isSupabaseConfigured, rawSupabase } from '@/src/services/supabaseClient';
+import {
+  initSupabaseClient,
+  isSupabaseConfigured,
+  rawSupabase,
+  supabase,
+} from '@/src/services/supabaseClient';
 import type {
   AdminApplication,
   AdminStudent,
@@ -431,12 +436,70 @@ export async function lookupSupabaseApplicationStatus(
   };
 }
 
+async function verifyAdminSupabaseClient(): Promise<RepositoryActionResult> {
+  await initSupabaseClient();
+
+  if (!isSupabaseConfigured || !rawSupabase) {
+    return { ok: false, error: 'Supabase is not configured.' };
+  }
+
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return {
+      ok: false,
+      error:
+        'Your administrator session is missing or has expired. Sign in again on /sk-portal/login before saving student records.',
+    };
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('id, role')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (profileError) {
+    return {
+      ok: false,
+      error: `Unable to verify administrator profile in public.profiles: ${profileError.message}`,
+      schemaMissingHint: isSchemaColumnOrTableError(profileError.message),
+    };
+  }
+
+  if (!profile) {
+    return {
+      ok: false,
+      error:
+        'Administrator profile missing: no matching row was found in public.profiles for the signed-in user.',
+    };
+  }
+
+  if (profile.role !== 'admin') {
+    return {
+      ok: false,
+      error:
+        'Permission denied: your public.profiles row must have role = "admin" to manage student records.',
+    };
+  }
+
+  return { ok: true };
+}
+
 export async function upsertSupabaseStudent(
   student: Omit<AdminStudent, 'id' | 'joinedLabel'>,
   existingId?: string,
 ): Promise<RepositoryActionResult<AdminStudent>> {
-  if (!isSupabaseConfigured || !rawSupabase) {
-    return { ok: false, error: 'Supabase is not configured.' };
+  const authCheck = await verifyAdminSupabaseClient();
+  if (!authCheck.ok) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+    };
   }
 
   const normalizedBatchId = normalizeNullableUuid(student.batchId);
@@ -460,13 +523,13 @@ export async function upsertSupabaseStudent(
   };
 
   const query = normalizedExistingId
-    ? rawSupabase
+    ? supabase
         .from('students')
         .update(payload)
         .eq('id', normalizedExistingId)
         .select('*')
         .single()
-    : rawSupabase.from('students').insert(payload).select('*').single();
+    : supabase.from('students').insert(payload).select('*').single();
 
   const { data, error } = await query;
   if (error || !data) {
@@ -477,14 +540,19 @@ export async function upsertSupabaseStudent(
 }
 
 export async function deleteSupabaseStudent(id: string): Promise<RepositoryActionResult> {
-  if (!isSupabaseConfigured || !rawSupabase) {
-    return { ok: false, error: 'Supabase is not configured.' };
+  const authCheck = await verifyAdminSupabaseClient();
+  if (!authCheck.ok) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+    };
   }
   const cleanId = normalizeNullableUuid(id);
   if (!cleanId) {
     return { ok: false, error: 'Missing student ID.' };
   }
-  const { error } = await rawSupabase.from('students').delete().eq('id', cleanId);
+  const { error } = await supabase.from('students').delete().eq('id', cleanId);
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }

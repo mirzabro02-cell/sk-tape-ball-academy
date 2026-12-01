@@ -484,7 +484,7 @@ export function AdminStudentsPage() {
           />
 
           {formError && (
-            <p className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
+            <p role="alert" className="text-xs font-semibold text-[#C8202B] dark:text-[#FCA5A5]">
               {formError}
             </p>
           )}

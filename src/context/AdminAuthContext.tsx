@@ -186,11 +186,21 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
               // Recovery sessions must never grant admin portal access.
               if (active) setUser(null);
             } else {
-              const verified = await verifySupabaseAdminSession(
-                session.user.id,
-                session.user.email,
-              );
-              if (active) setUser(verified);
+              const {
+                data: { user: verifiedUser },
+                error: userError,
+              } = await rawSupabase.auth.getUser();
+
+              if (userError || !verifiedUser) {
+                await rawSupabase.auth.signOut();
+                if (active) setUser(null);
+              } else {
+                const verified = await verifySupabaseAdminSession(
+                  verifiedUser.id,
+                  verifiedUser.email,
+                );
+                if (active) setUser(verified);
+              }
             }
           }
         } catch {

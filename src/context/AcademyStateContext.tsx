@@ -1524,6 +1524,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     existingId?: string,
   ): Promise<RepositoryActionResult<AdminStudent>> {
     if (isSupabaseConfigured) {
+      setDbError(null);
       const res = await upsertSupabaseStudent(input, existingId);
       if (!res.ok || !res.data) {
         setDbError(res.error ?? 'Failed to save student.');
