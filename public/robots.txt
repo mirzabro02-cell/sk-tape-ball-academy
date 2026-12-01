@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /sk-portal/
+Disallow: /admin/
+Disallow: /register
+Disallow: /application-status
+Disallow: /registration-confirmation
+Disallow: /login
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /maintenance-preview

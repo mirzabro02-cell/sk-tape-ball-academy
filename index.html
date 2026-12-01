@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#07152C" />
+    <script>
+      (function () {
+        try {
+          var saved = window.localStorage.getItem('sk_academy_theme');
+          var theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+          var root = document.documentElement;
+          if (theme === 'dark') {
+            root.classList.add('dark');
+            root.style.colorScheme = 'dark';
+          } else {
+            root.classList.remove('dark');
+            root.style.colorScheme = 'light';
+          }
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+    <link rel="icon" type="image/png" href="/assets/aistudio/SK_Tape_Ball_Academy_Crest_web_512.png" />
+    <link rel="apple-touch-icon" href="/assets/aistudio/SK_Tape_Ball_Academy_Crest_web_512.png" />
+    <title>SK Tape Ball Academy — Where Dreams Meet Opportunities.</title>
+    <meta
+      name="description"
+      content="SK Tape Ball Academy in Sabzazar, Lahore. Structured tape ball cricket coaching covering fitness, batting, bowling, and fielding."
+    />
+    <meta property="og:site_name" content="SK Tape Ball Academy" />
+    <meta
+      property="og:title"
+      content="SK Tape Ball Academy — Where Dreams Meet Opportunities."
+    />
+    <meta
+      property="og:description"
+      content="SK Tape Ball Academy in Sabzazar, Lahore. Structured tape ball cricket coaching covering fitness, batting, bowling, and fielding."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/social-preview.jpg" />
+    <meta property="og:image:alt" content="Cricket training ground under stadium lights" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="/social-preview.jpg" />
+    <meta
+      name="twitter:title"
+      content="SK Tape Ball Academy — Where Dreams Meet Opportunities."
+    />
+    <meta
+      name="twitter:description"
+      content="SK Tape Ball Academy in Sabzazar, Lahore. Structured tape ball cricket coaching covering fitness, batting, bowling, and fielding."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SportsActivityLocation",
+        "name": "SK Tape Ball Academy",
+        "description": "Structured tape ball cricket coaching in Sabzazar, Lahore covering fitness, batting, bowling, and fielding.",
+        "slogan": "WHERE DREAMS MEET OPPORTUNITIES.",
+        "address": {
+          "@type": "PostalAddress",
+          "addressLocality": "Sabzazar, Lahore",
+          "addressCountry": "PK"
+        },
+        "founder": {
+          "@type": "Person",
+          "name": "Sami Khan"
+        },
+        "sport": "Cricket"
+      }
+    </script>
+  </head>
+  <body class="bg-[var(--bg-canvas)] text-[var(--text-primary)] antialiased selection:bg-[#D5A52B]/30 selection:text-white dark:selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
