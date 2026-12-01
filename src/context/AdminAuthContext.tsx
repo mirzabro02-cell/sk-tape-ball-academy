@@ -46,6 +46,7 @@ export interface AdminAuthResult {
 export interface AdminAuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
+  isVerifiedAdmin: boolean;
   isSupabaseMode: boolean;
   hasLocalOperatorSetup: boolean;
   user: AdminUserSummary | null;
@@ -508,6 +509,9 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       value={{
         isLoading,
         isAuthenticated: Boolean(user),
+        isVerifiedAdmin: Boolean(
+          user && (!isSupabaseConfigured || user.authSource === 'supabase'),
+        ),
         isSupabaseMode: isSupabaseConfigured,
         hasLocalOperatorSetup,
         user,

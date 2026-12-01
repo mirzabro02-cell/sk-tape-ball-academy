@@ -562,7 +562,6 @@ function mapAdmissionRow(row: Record<string, unknown>, index: number): AdminAppl
     submittedLabel: formatReadableDate(row.created_at),
     status: mapDbAdmissionStatusToUi(typeof row.status === 'string' ? row.status : 'pending'),
     reviewerNotes: String(row.reviewer_notes ?? row.additional_message ?? ''),
-    convertedToStudent: Boolean(row.converted_to_student),
   };
 }
 
@@ -719,7 +718,11 @@ export async function insertSupabaseAdmission(
     if (!response.ok || !data?.ok || !data.trackingCode) {
       return {
         ok: false,
-        error: data?.error || 'Unable to submit admission application right now.',
+        error:
+          data?.error ||
+          (!response.ok
+            ? `Unable to submit admission application right now (HTTP ${response.status}).`
+            : 'Unable to submit admission application right now.'),
         schemaMissingHint: Boolean(data?.schemaMissingHint),
       };
     }
@@ -793,7 +796,11 @@ export async function lookupSupabaseApplicationStatus(
     if (!response.ok || !data?.ok) {
       return {
         ok: false,
-        error: data?.error || 'Unable to verify application status right now.',
+        error:
+          data?.error ||
+          (!response.ok
+            ? `Unable to verify application status right now (HTTP ${response.status}).`
+            : 'Unable to verify application status right now.'),
         schemaMissingHint: Boolean(data?.schemaMissingHint),
       };
     }
@@ -817,7 +824,6 @@ export async function lookupSupabaseApplicationStatus(
         submittedLabel: formatReadableDate(data.createdAt ?? ''),
         status: mapDbAdmissionStatusToUi(data.status),
         reviewerNotes: '',
-        convertedToStudent: false,
       },
     };
   } catch {
@@ -1337,7 +1343,6 @@ export async function updateSupabaseAdmission(
   patch: {
     status?: AdmissionDecisionStatus;
     reviewerNotes?: string;
-    convertedToStudent?: boolean;
   },
 ): Promise<RepositoryActionResult<AdminApplication>> {
   if (!isSupabaseConfigured || !rawSupabase) {
@@ -1356,9 +1361,6 @@ export async function updateSupabaseAdmission(
   if (patch.reviewerNotes !== undefined) {
     updatePayload.reviewer_notes = patch.reviewerNotes;
   }
-  if (patch.convertedToStudent !== undefined) {
-    updatePayload.converted_to_student = patch.convertedToStudent;
-  }
 
   const { data, error } = await rawSupabase
     .from('admissions')
@@ -1372,6 +1374,61 @@ export async function updateSupabaseAdmission(
     return { ok: false, error: msg, schemaMissingHint: isSchemaColumnOrTableError(msg) };
   }
   return { ok: true, data: mapAdmissionRow(data as Record<string, unknown>, 0) };
+}
+
+export async function deleteSupabaseAdmission(id: string): Promise<RepositoryActionResult> {
+  const cleanId = normalizeNullableUuid(id);
+  if (!cleanId) {
+    return { ok: false, error: 'Invalid admission ID (expected UUID).' };
+  }
+
+  const authCheck = await verifyAdminSupabaseClient('delete');
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+      permissionDenied: authCheck.permissionDenied,
+      suggestedSql: authCheck.suggestedSql,
+    };
+  }
+
+  const { data, error } = await authCheck.data.client
+    .from('admissions')
+    .delete()
+    .eq('id', cleanId)
+    .select('id');
+
+  if (error) {
+    const msg = error.message ?? 'Failed to delete admission application.';
+    const isFkBlocked = error.code === '23503';
+    return {
+      ok: false,
+      error: isFkBlocked
+        ? `Cannot delete this application because a related database record references it (foreign-key constraint ${error.code}). No student, payment, or other related records were deleted: ${msg}`
+        : `admissions: ${msg}${error.code ? ` (code ${error.code})` : ''}`,
+      schemaMissingHint: isSchemaColumnOrTableError(msg),
+      permissionDenied: isPermissionOrRlsError(error),
+    };
+  }
+
+  if (!data || data.length === 0) {
+    return {
+      ok: false,
+      error:
+        'admissions: Supabase confirmed 0 deleted rows. Either the application no longer exists, or admin DELETE permission / RLS policy on public.admissions blocked deletion.',
+      permissionDenied: true,
+    };
+  }
+
+  if (data.length !== 1) {
+    return {
+      ok: false,
+      error: `admissions: Expected exactly 1 deleted row, got ${data.length}.`,
+    };
+  }
+
+  return { ok: true };
 }
 
 export async function upsertSupabaseFeePackage(
@@ -1894,6 +1951,75 @@ export async function moderateSupabaseReview(
     return {
       ok: false,
       error: `reviews: ${msg}`,
+      schemaMissingHint: isSchemaColumnOrTableError(msg),
+      permissionDenied: isPermissionOrRlsError(error),
+    };
+  }
+
+  return {
+    ok: true,
+    data: mapAdminReviewRow(data as Record<string, unknown>, 0),
+  };
+}
+
+export async function updateSupabaseReview(
+  id: string,
+  input: {
+    reviewerName: string;
+    rating: number;
+    reviewText: string;
+  },
+): Promise<RepositoryActionResult<AdminModeratedReview>> {
+  const cleanId = normalizeNullableUuid(id);
+  if (!cleanId) {
+    return { ok: false, error: 'Invalid review ID (expected UUID).' };
+  }
+
+  const reviewerName = input.reviewerName.trim();
+  const reviewText = input.reviewText.trim();
+  const rating = Math.trunc(input.rating);
+
+  if (reviewerName.length < 2 || reviewerName.length > 80) {
+    return { ok: false, error: 'Reviewer name must be between 2 and 80 characters.' };
+  }
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    return { ok: false, error: 'Rating must be between 1 and 5 stars.' };
+  }
+  if (reviewText.length < 10 || reviewText.length > 1000) {
+    return { ok: false, error: 'Review text must be between 10 and 1000 characters.' };
+  }
+  if (containsUnsafeHtml([reviewerName, reviewText])) {
+    return { ok: false, error: 'HTML tags (< or >) are not permitted.' };
+  }
+
+  const authCheck = await verifyAdminSupabaseClient('update');
+  if (!authCheck.ok || !authCheck.data) {
+    return {
+      ok: false,
+      error: authCheck.error,
+      schemaMissingHint: authCheck.schemaMissingHint,
+      permissionDenied: authCheck.permissionDenied,
+      suggestedSql: authCheck.suggestedSql,
+    };
+  }
+
+  // Update content columns only so existing moderation status (pending/approved/rejected) is preserved.
+  const { data, error } = await authCheck.data.client
+    .from('reviews')
+    .update({
+      reviewer_name: reviewerName,
+      rating,
+      review_text: reviewText,
+    })
+    .eq('id', cleanId)
+    .select('id, reviewer_name, rating, review_text, status, created_at, moderated_at, moderated_by')
+    .single();
+
+  if (error || !data) {
+    const msg = error?.message ?? 'Failed to save review changes.';
+    return {
+      ok: false,
+      error: `reviews: ${msg}${error?.code ? ` (code ${error.code})` : ''}`,
       schemaMissingHint: isSchemaColumnOrTableError(msg),
       permissionDenied: isPermissionOrRlsError(error),
     };

@@ -14,6 +14,7 @@ import { DEFAULT_LEGAL_DOCUMENTS } from '@/src/data/legalContent';
 import { isSupabaseConfigured, rawSupabase } from '@/src/services/supabaseClient';
 import {
   clearSupabasePaymentHistory,
+  deleteSupabaseAdmission,
   deleteSupabaseBatch,
   deleteSupabaseFeePackage,
   deleteSupabaseFeeRecord,
@@ -1361,6 +1362,7 @@ export interface AcademyStateContextValue {
     app: AdminApplication,
     batch?: AdminBatch | null,
   ) => Promise<RepositoryActionResult<AdminStudent>>;
+  removeApplication: (id: string) => Promise<RepositoryActionResult>;
   persistCmsUpdate: (
     updater: (prev: AcademyPersistedState) => AcademyPersistedState,
   ) => Promise<RepositoryActionResult>;
@@ -1835,7 +1837,6 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
       reviewerNotes: input.additionalMessage
         ? `Applicant note: ${input.additionalMessage} (Window: ${input.preferredBatch})`
         : `Preferred window: ${input.preferredBatch} · City/Area: ${input.cityArea}`,
-      convertedToStudent: false,
     };
     localPreviewTrackingRef.current.unshift({
       cnicDigits: normalizedCnic,
@@ -1882,7 +1883,6 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         submittedLabel: matched.submittedLabel,
         status: matched.status,
         reviewerNotes: '',
-        convertedToStudent: false,
       },
     };
   }
@@ -2610,28 +2610,30 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     };
 
     const studentRes = await saveStudent(studentPayload);
-    if (!studentRes.ok || !studentRes.data) {
-      return studentRes;
-    }
-
-    if (isSupabaseConfigured) {
-      const admRes = await updateSupabaseAdmission(app.id, { convertedToStudent: true });
-      if (admRes.ok && admRes.data) {
-        commitState((prev) => ({
-          ...prev,
-          applications: prev.applications.map((a) => (a.id === app.id ? admRes.data! : a)),
-        }));
-      }
-    } else {
-      commitState((prev) => ({
-        ...prev,
-        applications: prev.applications.map((a) =>
-          a.id === app.id ? { ...a, convertedToStudent: true } : a,
-        ),
-      }));
-    }
-
     return studentRes;
+  }
+
+  async function removeApplication(id: string): Promise<RepositoryActionResult> {
+    if (isSupabaseConfigured) {
+      setDbError(null);
+      const res = await deleteSupabaseAdmission(id);
+      if (!res.ok) {
+        setDbError(res.error ?? 'Failed to delete admission application.');
+        return res;
+      }
+      setState((prev) => ({
+        ...prev,
+        applications: prev.applications.filter((a) => a.id !== id),
+      }));
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      return { ok: true, localOnly: false };
+    }
+
+    setState((prev) => ({
+      ...prev,
+      applications: prev.applications.filter((a) => a.id !== id),
+    }));
+    return { ok: true, localOnly: true };
   }
 
   function getSafeWhatsAppHref(): string | null {
@@ -2668,6 +2670,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         removeMatch,
         reviewAdmission,
         convertAdmissionToStudent,
+        removeApplication,
         persistCmsUpdate,
         persistSiteSettings,
         saveFeePackage,

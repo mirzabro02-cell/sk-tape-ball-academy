@@ -127,12 +127,13 @@ export function ApplicationStatusPage() {
         <form onSubmit={handleLookupSubmit} noValidate className="space-y-5">
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <Input
-              label="CNIC (Parent/Guardian CNIC for applicants under 18)"
+              label="CNIC Number (Own CNIC or Parent/Guardian CNIC)"
               type="text"
               inputMode="numeric"
               autoComplete="off"
               maxLength={15}
               placeholder="35202-1234567-1"
+              helperText="Enter the 13-digit CNIC used on the application (applicant’s own or parent/guardian)."
               value={cnic}
               onChange={(e) => {
                 setCnic(e.target.value);

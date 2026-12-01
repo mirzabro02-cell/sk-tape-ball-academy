@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Eye, Search, UserPlus } from 'lucide-react';
+import { Eye, Search, Trash2, UserPlus } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
+import { useAdminAuth } from '@/src/context/AdminAuthContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { isValidUuid } from '@/src/services/supabaseAcademyService';
 import type { AdminApplication, AdminBatch, AdmissionDecisionStatus } from '@/src/types/admin';
@@ -45,8 +46,14 @@ const ADMISSION_BADGE: Record<
 export function AdminAdmissionsPage() {
   useDocumentTitle('Admission Management');
   const { showToast } = useAdminToast();
-  const { state, isBackendConnected, reviewAdmission, convertAdmissionToStudent } =
-    useAcademyState();
+  const { isVerifiedAdmin } = useAdminAuth();
+  const {
+    state,
+    isBackendConnected,
+    reviewAdmission,
+    convertAdmissionToStudent,
+    removeApplication,
+  } = useAcademyState();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -90,6 +97,10 @@ export function AdminAdmissionsPage() {
   const [convertApp, setConvertApp] = useState<AdminApplication | null>(null);
   const [targetBatchId, setTargetBatchId] = useState(databaseBackedBatches[0]?.id ?? '');
   const [convertError, setConvertError] = useState<string | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<AdminApplication | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const filteredApps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -175,6 +186,40 @@ export function AdminAdmissionsPage() {
       setConvertApp(null);
     } finally {
       setIsSaving(false);
+    }
+  }
+
+  function openDeleteDialog(app: AdminApplication) {
+    if (!isVerifiedAdmin) return;
+    setDeleteError(null);
+    setDeleteTarget(app);
+  }
+
+  async function handleConfirmDeleteApplication() {
+    if (!deleteTarget || !isVerifiedAdmin) return;
+
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      const target = deleteTarget;
+      const res = await removeApplication(target.id);
+      if (!res.ok) {
+        const message = res.error ?? 'Could not delete admission application.';
+        setDeleteError(message);
+        showToast('Deletion Blocked', message, 'warning');
+        return;
+      }
+
+      showToast(
+        'Application Deleted',
+        res.localOnly
+          ? `Removed application for ${target.applicantName} locally (Local Preview Mode).`
+          : `Permanently deleted application ${target.referencePlaceholder || target.applicantName} from Supabase.`,
+        'warning',
+      );
+      setDeleteTarget(null);
+    } finally {
+      setIsDeleting(false);
     }
   }
 
@@ -274,8 +319,8 @@ export function AdminAdmissionsPage() {
                       </td>
                       <td className="px-4 py-3">
                         <AdminStatusBadge
-                          label={app.convertedToStudent ? 'Enrolled as Student' : app.status}
-                          variant={app.convertedToStudent ? 'navy' : ADMISSION_BADGE[app.status]}
+                          label={app.status}
+                          variant={ADMISSION_BADGE[app.status]}
                         />
                       </td>
                       <td className="px-4 py-3 text-right">
@@ -289,7 +334,7 @@ export function AdminAdmissionsPage() {
                             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Review</span>
                           </Button>
-                          {app.status === 'Approved' && !app.convertedToStudent && (
+                          {app.status === 'Approved' && (
                             <Button
                               type="button"
                               variant="primary"
@@ -303,6 +348,18 @@ export function AdminAdmissionsPage() {
                               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Convert</span>
                             </Button>
+                          )}
+                          {isVerifiedAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => openDeleteDialog(app)}
+                              aria-label={`Delete application for ${app.applicantName}${app.referencePlaceholder ? ` (${app.referencePlaceholder})` : ''}`}
+                              title="Delete application"
+                              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-[10px] border border-[#C8202B]/30 px-3 text-xs font-semibold text-[#C8202B] hover:bg-[#C8202B]/10 dark:border-[#F87171]/35 dark:text-[#FCA5A5] cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Delete</span>
+                            </button>
                           )}
                         </div>
                       </td>
@@ -444,6 +501,90 @@ export function AdminAdmissionsPage() {
                 onClick={() => void handleConvertToStudent()}
               >
                 {isSaving ? 'Enrolling...' : 'Confirm Student Enrollment'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </AdminModal>
+
+      <AdminModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!isDeleting) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        title="Delete Admission Application"
+        subtitle={
+          deleteTarget
+            ? `${deleteTarget.applicantName}${deleteTarget.referencePlaceholder ? ` · ${deleteTarget.referencePlaceholder}` : ''}`
+            : undefined
+        }
+        maxWidth="md"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <div className="rounded-[12px] border border-[#E2E8F0] bg-[#F5F7FA] p-4 text-xs space-y-2 dark:border-white/10 dark:bg-[#07152C]">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[#64748B] dark:text-[#A3B4CC]">Applicant Name</span>
+                <span className="font-bold text-[#07152C] dark:text-white">
+                  {deleteTarget.applicantName}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[#64748B] dark:text-[#A3B4CC]">Reference Code</span>
+                <span className="font-mono font-bold text-[#07152C] dark:text-[#D5A52B]">
+                  {deleteTarget.referencePlaceholder || 'Not assigned'}
+                </span>
+              </div>
+              {deleteTarget.cnicMasked && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[#64748B] dark:text-[#A3B4CC]">CNIC (Masked)</span>
+                  <span className="font-mono font-semibold text-[#07152C] dark:text-white">
+                    {deleteTarget.cnicMasked}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <p className="text-xs leading-relaxed text-[#475569] dark:text-[#B8C7DF]">
+              Deleting this admission application is{' '}
+              <strong className="text-[#07152C] dark:text-white">permanent</strong> and cannot be
+              undone. Only this application row will be removed—no student, payment, review, or
+              other related records will be deleted or altered.
+            </p>
+
+            {deleteError && (
+              <div
+                role="alert"
+                className="rounded-[12px] border border-[#C8202B]/35 bg-[#C8202B]/10 p-3.5 text-xs font-medium leading-relaxed text-[#C8202B] dark:border-[#F87171]/35 dark:bg-[#C8202B]/18 dark:text-[#FCA5A5]"
+              >
+                {deleteError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isDeleting}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteError(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="accent"
+                size="sm"
+                disabled={isDeleting}
+                onClick={() => void handleConfirmDeleteApplication()}
+              >
+                {isDeleting ? 'Deleting...' : 'Delete Permanently'}
               </Button>
             </div>
           </div>

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, RefreshCw, Star, Trash2, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { CheckCircle2, Pencil, RefreshCw, Star, Trash2, XCircle } from 'lucide-react';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useAdminAuth } from '@/src/context/AdminAuthContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
@@ -7,18 +7,23 @@ import {
   deleteSupabaseReview,
   fetchAdminSupabaseReviews,
   moderateSupabaseReview,
+  updateSupabaseReview,
 } from '@/src/services/supabaseAcademyService';
 import type { AdminModeratedReview, ReviewModerationStatus } from '@/src/types/admin';
 import { cn } from '@/src/utils/cn';
+import { containsUnsafeHtml } from '@/src/utils/validation';
 import {
   AdminConfirmDialog,
   AdminEmptyState,
+  AdminModal,
   AdminPageHeader,
   AdminStatusBadge,
 } from '@/src/components/admin/AdminPrimitives';
 import { useAdminToast } from '@/src/components/admin/AdminToastContext';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
+import { Input } from '@/src/components/ui/Input';
+import { Textarea } from '@/src/components/ui/Textarea';
 
 const REVIEW_STATUS_BADGE: Record<
   ReviewModerationStatus,
@@ -46,7 +51,7 @@ export function AdminReviewsPage() {
   useDocumentTitle('Reviews Moderation');
   const { showToast } = useAdminToast();
   const { isBackendConnected } = useAcademyState();
-  const { user } = useAdminAuth();
+  const { user, isVerifiedAdmin } = useAdminAuth();
 
   const [reviews, setReviews] = useState<AdminModeratedReview[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
@@ -56,7 +61,15 @@ export function AdminReviewsPage() {
   const [moderatingId, setModeratingId] = useState<string | null>(null);
   const [deleteReviewTarget, setDeleteReviewTarget] = useState<AdminModeratedReview | null>(null);
 
-  const canQuerySupabaseReviews = isBackendConnected && user?.authSource === 'supabase';
+  const [editTarget, setEditTarget] = useState<AdminModeratedReview | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editRating, setEditRating] = useState(5);
+  const [editText, setEditText] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+
+  const canQuerySupabaseReviews =
+    isBackendConnected && isVerifiedAdmin && user?.authSource === 'supabase';
 
   const loadSubmittedReviews = useCallback(async () => {
     if (!canQuerySupabaseReviews) {
@@ -140,6 +153,69 @@ export function AdminReviewsPage() {
     setReviews((prev) => prev.filter((item) => item.id !== target.id));
     showToast('Review Deleted', `Removed review from ${target.reviewerName}.`, 'warning');
     return true;
+  }
+
+  function openEditModal(review: AdminModeratedReview) {
+    if (!canQuerySupabaseReviews) return;
+    setEditTarget(review);
+    setEditName(review.reviewerName);
+    setEditRating(review.rating);
+    setEditText(review.reviewText);
+    setEditError(null);
+  }
+
+  async function handleSaveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editTarget || !canQuerySupabaseReviews) return;
+
+    const cleanName = editName.trim();
+    const cleanText = editText.trim();
+    const cleanRating = Math.trunc(editRating);
+
+    if (cleanName.length < 2 || cleanName.length > 80) {
+      setEditError('Reviewer name is required (2 to 80 characters).');
+      return;
+    }
+    if (!Number.isInteger(cleanRating) || cleanRating < 1 || cleanRating > 5) {
+      setEditError('Please choose a star rating between 1 and 5.');
+      return;
+    }
+    if (cleanText.length < 10 || cleanText.length > 1000) {
+      setEditError('Written review is required (10 to 1000 characters).');
+      return;
+    }
+    if (containsUnsafeHtml([cleanName, cleanText])) {
+      setEditError('HTML tags (< or >) are not permitted.');
+      return;
+    }
+
+    setIsSavingEdit(true);
+    setEditError(null);
+    try {
+      const target = editTarget;
+      const res = await updateSupabaseReview(target.id, {
+        reviewerName: cleanName,
+        rating: cleanRating,
+        reviewText: cleanText,
+      });
+
+      if (!res.ok || !res.data) {
+        const message = res.error ?? 'Could not save review edits.';
+        setEditError(message);
+        showToast('Update Failed', message, 'warning');
+        return;
+      }
+
+      setReviews((prev) => prev.map((item) => (item.id === target.id ? res.data! : item)));
+      showToast(
+        'Review Updated',
+        `Saved changes for ${res.data.reviewerName} (status remains ${REVIEW_STATUS_BADGE[res.data.status].label}).`,
+        'success',
+      );
+      setEditTarget(null);
+    } finally {
+      setIsSavingEdit(false);
+    }
   }
 
   return (
@@ -319,6 +395,16 @@ export function AdminReviewsPage() {
                     <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{review.status === 'rejected' ? 'Rejected' : 'Reject'}</span>
                   </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isBusy}
+                    onClick={() => openEditModal(review)}
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Edit</span>
+                  </Button>
                   <button
                     type="button"
                     disabled={isBusy}
@@ -344,6 +430,137 @@ export function AdminReviewsPage() {
         confirmLabel="Delete"
         tone="danger"
       />
+
+      <AdminModal
+        open={Boolean(editTarget)}
+        onClose={() => {
+          if (!isSavingEdit) {
+            setEditTarget(null);
+            setEditError(null);
+          }
+        }}
+        title="Edit Submitted Review"
+        subtitle={
+          editTarget
+            ? `Editing review by ${editTarget.reviewerName} · Submitted ${formatReviewTimestamp(editTarget.createdAt)}`
+            : undefined
+        }
+        maxWidth="md"
+      >
+        {editTarget && (
+          <form onSubmit={handleSaveEdit} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F5F7FA] px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-[#07152C]">
+              <span className="text-[#475569] dark:text-[#B8C7DF]">
+                Current status (preserved on save):
+              </span>
+              <AdminStatusBadge
+                label={REVIEW_STATUS_BADGE[editTarget.status].label}
+                variant={REVIEW_STATUS_BADGE[editTarget.status].variant}
+              />
+            </div>
+
+            <Input
+              label="Reviewer Name"
+              value={editName}
+              onChange={(e) => {
+                setEditName(e.target.value);
+                if (editError) setEditError(null);
+              }}
+              maxLength={80}
+              required
+              disabled={isSavingEdit}
+            />
+
+            <div className="space-y-1.5">
+              <span className="block text-sm font-semibold text-[#07152C] dark:text-[#E2E8F0]">
+                Star Rating <span className="text-[#C8202B] dark:text-[#F87171]">*</span>
+              </span>
+              <div
+                className="inline-flex items-center gap-1.5"
+                role="radiogroup"
+                aria-label="Star rating"
+              >
+                {[1, 2, 3, 4, 5].map((starValue) => {
+                  const selected = starValue <= editRating;
+                  return (
+                    <button
+                      key={starValue}
+                      type="button"
+                      role="radio"
+                      aria-checked={editRating === starValue}
+                      aria-label={`${starValue} ${starValue === 1 ? 'star' : 'stars'}`}
+                      disabled={isSavingEdit}
+                      onClick={() => {
+                        setEditRating(starValue);
+                        if (editError) setEditError(null);
+                      }}
+                      className={cn(
+                        'inline-flex h-10 w-10 items-center justify-center rounded-[10px] border transition-colors cursor-pointer',
+                        selected
+                          ? 'border-[#D5A83C]/60 bg-[#D5A83C]/12 text-[#D5A83C]'
+                          : 'border-[#E2E8F0] bg-white text-[#94A3B8] hover:border-[#D5A83C]/45 dark:border-white/15 dark:bg-[#09172E] dark:text-[#64748B]',
+                      )}
+                    >
+                      <Star
+                        aria-hidden="true"
+                        className={cn('h-5 w-5', selected && 'fill-[#D5A83C] text-[#D5A83C]')}
+                      />
+                    </button>
+                  );
+                })}
+                <span className="ml-2 text-xs font-semibold text-[#475569] dark:text-[#B8C7DF] tabular-nums">
+                  {editRating} / 5
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Textarea
+                label="Review Text"
+                value={editText}
+                onChange={(e) => {
+                  setEditText(e.target.value);
+                  if (editError) setEditError(null);
+                }}
+                rows={4}
+                maxLength={1000}
+                required
+                disabled={isSavingEdit}
+              />
+              <p className="text-right text-[11px] text-[#64748B] dark:text-[#859BB9] tabular-nums">
+                {editText.trim().length} / 1000 characters
+              </p>
+            </div>
+
+            {editError && (
+              <div
+                role="alert"
+                className="rounded-[10px] border border-[#C8202B]/35 bg-[#C8202B]/10 p-3 text-xs font-medium text-[#C8202B] dark:border-[#F87171]/35 dark:bg-[#C8202B]/18 dark:text-[#FCA5A5]"
+              >
+                {editError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-3 border-t border-[#E2E8F0] pt-4 dark:border-white/10">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isSavingEdit}
+                onClick={() => {
+                  setEditTarget(null);
+                  setEditError(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" size="sm" disabled={isSavingEdit}>
+                {isSavingEdit ? 'Saving...' : 'Save Changes'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </AdminModal>
     </div>
   );
 }

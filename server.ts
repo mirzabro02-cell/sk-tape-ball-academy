@@ -281,7 +281,7 @@ async function startServer() {
     const publicSiteUrl = getPublicSiteUrl();
     if (isProduction && req.secure) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000');
-    } else if (isProduction && publicSiteUrl) {
+    } else if (isProduction && publicSiteUrl && !req.path.startsWith('/api/')) {
       const httpsUrl = new URL(req.originalUrl, `${publicSiteUrl}/`);
       return res.redirect(308, httpsUrl.toString());
     }
@@ -316,10 +316,78 @@ async function startServer() {
     res.json(getPublicSupabaseConfig());
   });
 
+  function getAdmissionsServerSecrets(): {
+    configured: boolean;
+    cnicHmacSecret: string | null;
+    gatewaySecret: string | null;
+    error: string | null;
+  } {
+    const cnicHmacSecret = process.env.ADMISSIONS_CNIC_HMAC_SECRET?.trim() || null;
+    const gatewaySecret = process.env.ADMISSIONS_GATEWAY_SECRET?.trim() || null;
+    const anonKey = process.env.VITE_SUPABASE_ANON_KEY?.trim() || '';
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+
+    const isWeakOrPlaceholder = (value: string | null): boolean => {
+      if (!value || value.length < 32) return true;
+      const lower = value.toLowerCase();
+      return (
+        lower.includes('your-') ||
+        lower.includes('change-me') ||
+        lower.includes('secret-here') ||
+        lower.includes('example') ||
+        value === anonKey ||
+        (Boolean(serviceRoleKey) && value === serviceRoleKey)
+      );
+    };
+
+    if (isWeakOrPlaceholder(cnicHmacSecret)) {
+      return {
+        configured: false,
+        cnicHmacSecret: null,
+        gatewaySecret: null,
+        error:
+          'Server environment variable ADMISSIONS_CNIC_HMAC_SECRET is missing or shorter than 32 characters.',
+      };
+    }
+
+    if (isWeakOrPlaceholder(gatewaySecret)) {
+      return {
+        configured: false,
+        cnicHmacSecret: null,
+        gatewaySecret: null,
+        error:
+          'Server environment variable ADMISSIONS_GATEWAY_SECRET is missing or shorter than 32 characters.',
+      };
+    }
+
+    if (cnicHmacSecret === gatewaySecret) {
+      return {
+        configured: false,
+        cnicHmacSecret: null,
+        gatewaySecret: null,
+        error:
+          'ADMISSIONS_CNIC_HMAC_SECRET and ADMISSIONS_GATEWAY_SECRET must be separate secrets.',
+      };
+    }
+
+    return {
+      configured: true,
+      cnicHmacSecret,
+      gatewaySecret,
+      error: null,
+    };
+  }
+
   app.get('/api/health', (_req: Request, res: Response) => {
     const config = getPublicSupabaseConfig();
+    const admissionsSecrets = getAdmissionsServerSecrets();
     res.setHeader('Cache-Control', 'no-store, max-age=0');
-    res.json({ ok: true, supabaseConfigured: config.configured });
+    res.json({
+      ok: true,
+      supabaseConfigured: config.configured,
+      admissionsSecretsConfigured: admissionsSecrets.configured,
+      serverRoleConfigured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
+    });
   });
 
   app.use('/api/admissions', express.json({ limit: '64kb' }));
@@ -337,19 +405,23 @@ async function startServer() {
   const SUBMIT_WINDOW_MS = 15 * 60 * 1000;
   const MAX_SUBMIT_PER_WINDOW = 15;
 
-  function sha256Hex(value: string): string {
-    return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+  function hmacSha256Hex(secret: string, message: string): string {
+    return crypto.createHmac('sha256', secret).update(message, 'utf8').digest('hex');
   }
 
-  function getClientIpHash(req: Request): string {
-    const forwarded = req.headers['x-forwarded-for'];
-    const firstForwarded = Array.isArray(forwarded)
-      ? forwarded[0]
-      : typeof forwarded === 'string'
-        ? forwarded.split(',')[0]
-        : '';
-    const rawIp = (firstForwarded || req.ip || req.socket.remoteAddress || 'unknown').trim();
-    return sha256Hex(`ip:${rawIp}`);
+  function formatServerCnicMasked(digits: string): string {
+    return `${digits.slice(0, 5)}-*******-${digits.slice(12, 13)}`;
+  }
+
+  function getTrustedClientIp(req: Request): string {
+    // Express resolves req.ip using app.set('trust proxy', 1), ignoring spoofed leftmost X-Forwarded-For entries.
+    const rawIp = (req.ip || req.socket.remoteAddress || 'unknown').trim();
+    return rawIp.replace(/^::ffff:/i, '') || 'unknown';
+  }
+
+  function getClientIpHash(req: Request, gatewaySecret: string): string {
+    const clientIp = getTrustedClientIp(req);
+    return hmacSha256Hex(gatewaySecret, `ip:v1:${clientIp}`);
   }
 
   function pruneExpiredRateEntries(now: number) {
@@ -389,7 +461,9 @@ async function startServer() {
 
     for (const key of keys) {
       const existing = lookupRateStore.get(key);
-      const expired = !existing || (now - existing.firstFailureAt > LOOKUP_WINDOW_MS && existing.blockedUntil <= now);
+      const expired =
+        !existing ||
+        (now - existing.firstFailureAt > LOOKUP_WINDOW_MS && existing.blockedUntil <= now);
       const failures = expired ? 1 : existing.failures + 1;
       const firstFailureAt = expired ? now : existing.firstFailureAt;
 
@@ -430,11 +504,14 @@ async function startServer() {
 
   function getServerSupabaseHeaders(anonKey: string): Record<string, string> {
     const serverKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || anonKey;
-    return {
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       apikey: serverKey,
-      Authorization: `Bearer ${serverKey}`,
     };
+    if (serverKey.startsWith('eyJ') && serverKey.split('.').length === 3) {
+      headers.Authorization = `Bearer ${serverKey}`;
+    }
+    return headers;
   }
 
   function isValidRawCnicInput(raw: unknown): string | null {
@@ -465,8 +542,18 @@ async function startServer() {
       return;
     }
 
-    const ipKey = getClientIpHash(req);
-    const submitRec = submitRateStore.get(ipKey);
+    const secrets = getAdmissionsServerSecrets();
+    if (!secrets.configured || !secrets.cnicHmacSecret || !secrets.gatewaySecret) {
+      console.error('[Admissions Submit] HTTP 503 — server secrets missing or invalid');
+      res.status(503).json({
+        ok: false,
+        error: secrets.error || 'Admissions security secrets are not configured on the server.',
+      });
+      return;
+    }
+
+    const ipHash = getClientIpHash(req, secrets.gatewaySecret);
+    const submitRec = submitRateStore.get(ipHash);
     if (submitRec && submitRec.resetAt > now && submitRec.count >= MAX_SUBMIT_PER_WINDOW) {
       const retryAfterSeconds = Math.ceil((submitRec.resetAt - now) / 1000);
       res.setHeader('Retry-After', String(retryAfterSeconds));
@@ -478,7 +565,7 @@ async function startServer() {
       });
       return;
     }
-    submitRateStore.set(ipKey, {
+    submitRateStore.set(ipHash, {
       count: submitRec && submitRec.resetAt > now ? submitRec.count + 1 : 1,
       resetAt: submitRec && submitRec.resetAt > now ? submitRec.resetAt : now + SUBMIT_WINDOW_MS,
     });
@@ -488,10 +575,19 @@ async function startServer() {
     if (!normalizedCnic) {
       res.status(400).json({
         ok: false,
-        error: 'Please enter a valid 13-digit CNIC (Parent/Guardian CNIC for applicants under 18).',
+        error:
+          'Please enter a valid 13-digit CNIC (applicant’s own CNIC if available, otherwise parent/guardian CNIC).',
       });
       return;
     }
+
+    const cnicMasked = formatServerCnicMasked(normalizedCnic);
+    const cnicHash = hmacSha256Hex(secrets.cnicHmacSecret, `cnic:v1:${normalizedCnic}`);
+    const ts = Math.floor(now / 1000);
+    const sig = hmacSha256Hex(
+      secrets.gatewaySecret,
+      `submit:v1:${ts}:${ipHash}:${cnicHash}:${cnicMasked}`,
+    );
 
     const payload = {
       applicant_name: typeof body.studentName === 'string' ? body.studentName.trim() : '',
@@ -523,7 +619,8 @@ async function startServer() {
         typeof body.guardianEmail === 'string' && body.guardianEmail.trim()
           ? body.guardianEmail.trim()
           : null,
-      cnic: normalizedCnic,
+      cnic_masked: cnicMasked,
+      cnic_hash: cnicHash,
       requested_program:
         typeof body.requestedProgram === 'string' ? body.requestedProgram.trim() : '',
       experience_level:
@@ -543,7 +640,12 @@ async function startServer() {
       const rpcResponse = await fetch(`${config.url}/rest/v1/rpc/submit_public_admission`, {
         method: 'POST',
         headers: getServerSupabaseHeaders(config.anonKey),
-        body: JSON.stringify({ p_payload: payload }),
+        body: JSON.stringify({
+          p_payload: payload,
+          p_ts: ts,
+          p_ip_hash: ipHash,
+          p_sig: sig,
+        }),
       });
 
       const responseData = (await rpcResponse.json().catch(() => null)) as
@@ -567,13 +669,23 @@ async function startServer() {
           code === '42703' ||
           lowerMsg.includes('does not exist') ||
           lowerMsg.includes('could not find');
+        const rateLimited = code === 'P0001' || lowerMsg.includes('too many registration submissions');
+        const gatewayAuthError = code === '42501';
 
-        res.status(schemaMissingHint ? 503 : 400).json({
+        const httpStatus = rateLimited ? 429 : schemaMissingHint || gatewayAuthError ? 503 : 400;
+        console.error(
+          `[Admissions Submit] RPC error — HTTP ${httpStatus}, Supabase HTTP ${rpcResponse.status}, code=${code || 'none'}`,
+        );
+
+        res.status(httpStatus).json({
           ok: false,
-          schemaMissingHint,
+          rateLimited,
+          schemaMissingHint: schemaMissingHint || gatewayAuthError,
           error: schemaMissingHint
             ? 'Admissions CNIC & tracking code database migration has not been applied yet. Review and apply admissions_cnic_tracking_migration.sql.'
-            : msg,
+            : gatewayAuthError
+              ? 'Admissions gateway secret verification failed. Ensure admissions_gateway_secret is configured in Supabase Vault (or private.admissions_gateway_secrets) and matches ADMISSIONS_GATEWAY_SECRET.'
+              : msg,
         });
         return;
       }
@@ -583,6 +695,7 @@ async function startServer() {
         row && typeof row.tracking_code === 'string' ? row.tracking_code.trim().toUpperCase() : '';
 
       if (!row || !/^[A-Z][0-9][A-Z][0-9]$/.test(trackingCode)) {
+        console.error('[Admissions Submit] HTTP 503 — RPC succeeded without tracking_code');
         res.status(503).json({
           ok: false,
           schemaMissingHint: true,
@@ -599,6 +712,7 @@ async function startServer() {
         createdAt: typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
       });
     } catch {
+      console.error('[Admissions Submit] HTTP 502 — upstream fetch to Supabase RPC failed');
       res.status(502).json({
         ok: false,
         error: 'Unable to reach registration service. Please try again shortly.',
@@ -620,12 +734,25 @@ async function startServer() {
       return;
     }
 
-    const ipKey = getClientIpHash(req);
+    const secrets = getAdmissionsServerSecrets();
+    if (!secrets.configured || !secrets.cnicHmacSecret || !secrets.gatewaySecret) {
+      res.status(503).json({
+        ok: false,
+        error: secrets.error || 'Admissions security secrets are not configured on the server.',
+      });
+      return;
+    }
+
+    const ipHash = getClientIpHash(req, secrets.gatewaySecret);
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const normalizedCnic = isValidRawCnicInput(body.cnic);
     const normalizedCode = normalizeTrackingCodeInput(body.trackingCode);
 
-    const rateKeys = normalizedCnic ? [ipKey, `cnic:${sha256Hex(normalizedCnic)}`] : [ipKey];
+    const cnicHash = normalizedCnic
+      ? hmacSha256Hex(secrets.cnicHmacSecret, `cnic:v1:${normalizedCnic}`)
+      : null;
+    const rateKeys = cnicHash ? [`ip:${ipHash}`, `cnic:${cnicHash}`] : [`ip:${ipHash}`];
+
     const activeBlock = getActiveBlockRemainingSeconds(rateKeys, now);
     if (activeBlock > 0) {
       res.setHeader('Retry-After', String(activeBlock));
@@ -638,8 +765,8 @@ async function startServer() {
       return;
     }
 
-    if (!normalizedCnic || !normalizedCode) {
-      const penalty = recordLookupFailure([ipKey], now);
+    if (!normalizedCnic || !cnicHash || !normalizedCode) {
+      const penalty = recordLookupFailure([`ip:${ipHash}`], now);
       await sleepMs(penalty.delayMs);
       if (penalty.blockedSeconds > 0) {
         res.setHeader('Retry-After', String(penalty.blockedSeconds));
@@ -658,14 +785,22 @@ async function startServer() {
       return;
     }
 
+    const ts = Math.floor(now / 1000);
+    const sig = hmacSha256Hex(
+      secrets.gatewaySecret,
+      `track:v1:${ts}:${ipHash}:${cnicHash}:${normalizedCode}`,
+    );
+
     try {
       const rpcResponse = await fetch(`${config.url}/rest/v1/rpc/lookup_application_status`, {
         method: 'POST',
         headers: getServerSupabaseHeaders(config.anonKey),
         body: JSON.stringify({
-          p_cnic: normalizedCnic,
+          p_cnic_hash: cnicHash,
           p_tracking_code: normalizedCode,
-          p_client_key: ipKey,
+          p_ts: ts,
+          p_ip_hash: ipHash,
+          p_sig: sig,
         }),
       });
 
@@ -689,13 +824,21 @@ async function startServer() {
           code === 'PGRST204' ||
           lowerMsg.includes('does not exist') ||
           lowerMsg.includes('could not find');
+        const gatewayAuthError = code === '42501';
 
-        res.status(schemaMissingHint ? 503 : 500).json({
+        const httpStatus = schemaMissingHint || gatewayAuthError ? 503 : 500;
+        console.error(
+          `[Admissions Track] RPC error — HTTP ${httpStatus}, Supabase HTTP ${rpcResponse.status}, code=${code || 'none'}`,
+        );
+
+        res.status(httpStatus).json({
           ok: false,
-          schemaMissingHint,
+          schemaMissingHint: schemaMissingHint || gatewayAuthError,
           error: schemaMissingHint
             ? 'Application status tracking requires applying admissions_cnic_tracking_migration.sql in Supabase.'
-            : 'Unable to verify application status right now.',
+            : gatewayAuthError
+              ? 'Admissions gateway secret verification failed. Ensure admissions_gateway_secret is configured in Supabase Vault (or private.admissions_gateway_secrets) and matches ADMISSIONS_GATEWAY_SECRET.'
+              : 'Unable to verify application status right now.',
         });
         return;
       }
@@ -747,11 +890,31 @@ async function startServer() {
         found: false,
       });
     } catch {
+      console.error('[Admissions Track] HTTP 502 — upstream fetch to Supabase RPC failed');
       res.status(502).json({
         ok: false,
         error: 'Unable to reach application tracking service. Please try again shortly.',
       });
     }
+  });
+
+  app.use('/api/admissions', (err: unknown, _req: Request, res: Response, next: (e?: unknown) => void) => {
+    if (!err) {
+      next();
+      return;
+    }
+    const status =
+      typeof (err as { status?: unknown })?.status === 'number'
+        ? (err as { status: number }).status
+        : 400;
+    console.error(`[Admissions API] Middleware error — HTTP ${status}`);
+    res.status(status).json({
+      ok: false,
+      error:
+        status === 413
+          ? 'Submitted application payload is too large.'
+          : 'Invalid admissions request payload.',
+    });
   });
 
   if (!isProduction) {

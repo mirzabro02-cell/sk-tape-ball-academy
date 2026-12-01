@@ -184,7 +184,8 @@ export function RegisterPage() {
     }
 
     if (!form.cnic.trim()) {
-      nextErrors.cnic = 'CNIC (13 digits) is required.';
+      nextErrors.cnic =
+        '13-digit CNIC is required (enter applicant’s own CNIC if available, otherwise parent/guardian CNIC).';
     } else if (!isValidCnic(form.cnic)) {
       nextErrors.cnic = 'Enter a valid 13-digit CNIC (e.g., 35202-1234567-1 or 3520212345671).';
     }
@@ -465,13 +466,13 @@ export function RegisterPage() {
             />
 
             <Input
-              label="CNIC (Parent/Guardian CNIC for applicants under 18)"
+              label="CNIC Number (Own CNIC or Parent/Guardian CNIC)"
               type="text"
               inputMode="numeric"
               autoComplete="off"
               maxLength={15}
               placeholder="35202-1234567-1"
-              helperText="Enter 13 digits (hyphens optional). Only a masked value is stored for review."
+              helperText="Valid for all ages (18+ or under 18). Enter the student’s own 13-digit CNIC if available; otherwise enter a parent or guardian’s 13-digit CNIC (hyphens optional)."
               value={form.cnic}
               onChange={(e) => updateField('cnic', e.target.value)}
               error={errors.cnic}

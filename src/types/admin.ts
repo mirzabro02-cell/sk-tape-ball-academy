@@ -121,7 +121,6 @@ export interface AdminApplication {
   submittedLabel: string;
   status: AdmissionDecisionStatus;
   reviewerNotes: string;
-  convertedToStudent: boolean;
 }
 
 export interface AdminFeePackage {
