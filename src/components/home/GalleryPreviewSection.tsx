@@ -4,7 +4,7 @@ import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { GALLERY_CATEGORIES } from '@/src/data/activitiesContent';
 import type { AdminMediaItem } from '@/src/types/admin';
 import { cn } from '@/src/utils/cn';
-import { isApprovedGalleryMedia } from '@/src/utils/gallery';
+import { getGalleryImageAssets, isApprovedGalleryMedia } from '@/src/utils/gallery';
 import { sanitizeConfirmedText } from '@/src/utils/validation';
 import { RevealSection } from '@/src/components/motion/MotionPrimitives';
 import { Button } from '@/src/components/ui/Button';
@@ -12,23 +12,37 @@ import { ImageLightboxModal } from '@/src/components/ui/ImageLightboxModal';
 import { MediaImage } from '@/src/components/ui/MediaImage';
 import { SectionHeader } from '@/src/components/ui/SectionHeader';
 
+interface GalleryPreviewPhoto {
+  key: string;
+  item: AdminMediaItem;
+  src: string;
+  transform?: AdminMediaItem['imageTransform'];
+}
+
 export function GalleryPreviewSection() {
   const { state } = useAcademyState();
   const [activeFilter, setActiveFilter] = useState<(typeof GALLERY_CATEGORIES)[number]>('All');
-  const [selectedItem, setSelectedItem] = useState<AdminMediaItem | null>(null);
+  const [selectedPhoto, setSelectedPhoto] = useState<GalleryPreviewPhoto | null>(null);
 
-  const publishedImages = useMemo(
+  const publishedImages = useMemo<GalleryPreviewPhoto[]>(
     () =>
-      state.gallery.filter(
-        (item) => isApprovedGalleryMedia(item) && item.mediaType === 'image',
-      ),
+      state.gallery
+        .filter(isApprovedGalleryMedia)
+        .flatMap((item) =>
+          getGalleryImageAssets(item).map((asset) => ({
+            key: `${item.id}:${asset.id}`,
+            item,
+            src: asset.url,
+            transform: asset.url === item.assetPath ? item.imageTransform : undefined,
+          })),
+        ),
     [state.gallery],
   );
 
   const activeCategories = useMemo(
     () =>
       GALLERY_CATEGORIES.filter(
-        (cat) => cat === 'All' || publishedImages.some((item) => item.category === cat),
+        (cat) => cat === 'All' || publishedImages.some((photo) => photo.item.category === cat),
       ),
     [publishedImages],
   );
@@ -42,22 +56,22 @@ export function GalleryPreviewSection() {
   const visibleItems = (
     activeFilter === 'All'
       ? publishedImages
-      : publishedImages.filter((item) => item.category === activeFilter)
+      : publishedImages.filter((photo) => photo.item.category === activeFilter)
   ).slice(0, 6);
 
-  const selectedIndex = selectedItem
-    ? visibleItems.findIndex((item) => item.id === selectedItem.id)
+  const selectedIndex = selectedPhoto
+    ? visibleItems.findIndex((photo) => photo.key === selectedPhoto.key)
     : -1;
 
   const stepSelected = useCallback(
     (direction: -1 | 1) => {
-      if (!selectedItem || visibleItems.length <= 1) return;
-      const currentIdx = visibleItems.findIndex((item) => item.id === selectedItem.id);
+      if (!selectedPhoto || visibleItems.length <= 1) return;
+      const currentIdx = visibleItems.findIndex((photo) => photo.key === selectedPhoto.key);
       if (currentIdx === -1) return;
       const nextIdx = (currentIdx + direction + visibleItems.length) % visibleItems.length;
-      setSelectedItem(visibleItems[nextIdx]);
+      setSelectedPhoto(visibleItems[nextIdx]);
     },
-    [selectedItem, visibleItems],
+    [selectedPhoto, visibleItems],
   );
 
   if (publishedImages.length === 0) {
@@ -101,20 +115,21 @@ export function GalleryPreviewSection() {
         )}
 
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {visibleItems.map((item) => {
+          {visibleItems.map((photo) => {
+            const item = photo.item;
             const cleanCaption = sanitizeConfirmedText(item.caption);
             return (
               <button
-                key={item.id}
+                key={photo.key}
                 type="button"
-                onClick={() => setSelectedItem(item)}
+                onClick={() => setSelectedPhoto(photo)}
                 className="group relative overflow-hidden rounded-[16px] border border-[#E2E8F0] bg-white text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D5A83C] dark:border-white/10 dark:bg-[#0F213B] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A83C]"
               >
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#07152C]">
                   <MediaImage
-                    src={item.assetPath}
+                    src={photo.src}
                     alt={item.title}
-                    transform={item.imageTransform}
+                    transform={photo.transform}
                     fallbackLabel={item.title}
                     className="h-full w-full"
                   />
@@ -146,17 +161,17 @@ export function GalleryPreviewSection() {
 
         <ImageLightboxModal
           item={
-            selectedItem
+            selectedPhoto
               ? {
-                  src: selectedItem.assetPath,
-                  alt: selectedItem.title,
-                  title: selectedItem.title,
-                  category: selectedItem.category,
-                  caption: sanitizeConfirmedText(selectedItem.caption) || undefined,
+                  src: selectedPhoto.src,
+                  alt: selectedPhoto.item.title,
+                  title: selectedPhoto.item.title,
+                  category: selectedPhoto.item.category,
+                  caption: sanitizeConfirmedText(selectedPhoto.item.caption) || undefined,
                 }
               : null
           }
-          onClose={() => setSelectedItem(null)}
+          onClose={() => setSelectedPhoto(null)}
           onStep={stepSelected}
           canNavigate={visibleItems.length > 1}
           counterLabel={
@@ -168,7 +183,7 @@ export function GalleryPreviewSection() {
               to="/gallery"
               variant="secondary"
               size="sm"
-              onClick={() => setSelectedItem(null)}
+              onClick={() => setSelectedPhoto(null)}
             >
               Open Gallery Page
             </Button>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Expand, ExternalLink, Image as ImageIcon, Play, X } from 'lucide-react';
+import { Expand, ExternalLink, Image as ImageIcon, Play, Volume2, VolumeX, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { useAcademyState } from '@/src/context/AcademyStateContext';
@@ -9,12 +9,30 @@ import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 import { useScrollLock } from '@/src/hooks/useScrollLock';
 import { cn } from '@/src/utils/cn';
-import { isApprovedGalleryMedia } from '@/src/utils/gallery';
+import {
+  getGalleryImageAssets,
+  getGalleryVideoAssets,
+  isApprovedGalleryMedia,
+  isDirectPlayableVideoUrl,
+} from '@/src/utils/gallery';
 import { sanitizeConfirmedText, sanitizeExternalUrl } from '@/src/utils/validation';
 import { PageContainer } from '@/src/components/layout/PageContainer';
 import { RevealSection } from '@/src/components/motion/MotionPrimitives';
 import { ImageLightboxModal } from '@/src/components/ui/ImageLightboxModal';
 import { buildMediaTransformStyle, MediaImage } from '@/src/components/ui/MediaImage';
+
+interface GalleryPhoto {
+  key: string;
+  item: AdminMediaItem;
+  src: string;
+  transform?: AdminMediaItem['imageTransform'];
+}
+
+interface GalleryVideo {
+  key: string;
+  item: AdminMediaItem;
+  src: string;
+}
 
 export function GalleryPage() {
   useDocumentTitle('Gallery');
@@ -23,8 +41,9 @@ export function GalleryPage() {
   const prefersReduced = useReducedMotion();
 
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
-  const [lightboxItem, setLightboxItem] = useState<AdminMediaItem | null>(null);
-  const [activeVideo, setActiveVideo] = useState<AdminMediaItem | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<GalleryPhoto | null>(null);
+  const [activeVideo, setActiveVideo] = useState<GalleryVideo | null>(null);
+  const [videoMuted, setVideoMuted] = useState(true);
   const [heroBgError, setHeroBgError] = useState(false);
 
   const galleryHeroBg = siteSettings.pageHeroBackgrounds?.gallery;
@@ -38,20 +57,34 @@ export function GalleryPage() {
   const academyName = sanitizeConfirmedText(siteSettings.academyName) || 'SK Tape Ball Academy';
 
   const approvedMedia = useMemo(() => state.gallery.filter(isApprovedGalleryMedia), [state.gallery]);
-
-  const publishedImages = useMemo(
-    () => approvedMedia.filter((item) => item.mediaType === 'image'),
+  const publishedImages = useMemo<GalleryPhoto[]>(
+    () =>
+      approvedMedia.flatMap((item) =>
+        getGalleryImageAssets(item).map((asset) => ({
+          key: `${item.id}:${asset.id}`,
+          item,
+          src: asset.url,
+          transform: asset.url === item.assetPath ? item.imageTransform : undefined,
+        })),
+      ),
     [approvedMedia],
   );
-  const publishedVideos = useMemo(
-    () => approvedMedia.filter((item) => item.mediaType === 'video'),
+  const publishedVideos = useMemo<GalleryVideo[]>(
+    () =>
+      approvedMedia.flatMap((item) =>
+        getGalleryVideoAssets(item).map((asset) => ({
+          key: `${item.id}:${asset.id}`,
+          item,
+          src: asset.url,
+        })),
+      ),
     [approvedMedia],
   );
   const hasAnyApprovedMedia = publishedImages.length > 0 || publishedVideos.length > 0;
 
   const activePhotoCategories = useMemo(() => {
     const categoriesWithMedia = Array.from(
-      new Set(publishedImages.map((item) => item.category.trim()).filter(Boolean)),
+      new Set(publishedImages.map((photo) => photo.item.category.trim()).filter(Boolean)),
     );
     return categoriesWithMedia.length > 0 ? ['All', ...categoriesWithMedia] : [];
   }, [publishedImages]);
@@ -65,7 +98,7 @@ export function GalleryPage() {
   const filteredImages =
     selectedCategory === 'All'
       ? publishedImages
-      : publishedImages.filter((item) => item.category === selectedCategory);
+      : publishedImages.filter((photo) => photo.item.category === selectedCategory);
 
   useScrollLock(Boolean(activeVideo));
 
@@ -82,21 +115,21 @@ export function GalleryPage() {
 
   const stepLightbox = useCallback(
     (direction: -1 | 1) => {
-      if (!lightboxItem || filteredImages.length <= 1) return;
-      const currentIndex = filteredImages.findIndex((m) => m.id === lightboxItem.id);
+      if (!lightboxPhoto || filteredImages.length <= 1) return;
+      const currentIndex = filteredImages.findIndex((photo) => photo.key === lightboxPhoto.key);
       if (currentIndex === -1) return;
       const nextIndex = (currentIndex + direction + filteredImages.length) % filteredImages.length;
-      setLightboxItem(filteredImages[nextIndex]);
+      setLightboxPhoto(filteredImages[nextIndex]);
     },
-    [lightboxItem, filteredImages],
+    [lightboxPhoto, filteredImages],
   );
 
-  const selectedIndex = lightboxItem
-    ? filteredImages.findIndex((m) => m.id === lightboxItem.id)
+  const selectedIndex = lightboxPhoto
+    ? filteredImages.findIndex((photo) => photo.key === lightboxPhoto.key)
     : -1;
 
   const safeVideoHref = activeVideo
-    ? sanitizeExternalUrl(activeVideo.videoUrl || activeVideo.assetPath)
+    ? sanitizeExternalUrl(activeVideo.src)
     : null;
 
   const leadWidePhoto = filteredImages.length >= 2 ? filteredImages[0] : null;
@@ -267,16 +300,20 @@ export function GalleryPage() {
                       <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:items-stretch">
                         {/* Featured Wide 16:9 Frame (7 cols) */}
                         <GalleryPhotoCard
-                          item={leadWidePhoto}
-                          onOpen={() => setLightboxItem(leadWidePhoto)}
+                          item={leadWidePhoto.item}
+                          src={leadWidePhoto.src}
+                          transform={leadWidePhoto.transform}
+                          onOpen={() => setLightboxPhoto(leadWidePhoto)}
                           aspectClass="aspect-video"
                           className="lg:col-span-7"
                         />
 
                         {/* Complementary Companion Frame (5 cols) */}
                         <GalleryPhotoCard
-                          item={leadCompanionPhoto}
-                          onOpen={() => setLightboxItem(leadCompanionPhoto)}
+                          item={leadCompanionPhoto.item}
+                          src={leadCompanionPhoto.src}
+                          transform={leadCompanionPhoto.transform}
+                          onOpen={() => setLightboxPhoto(leadCompanionPhoto)}
                           aspectClass="aspect-[4/3] lg:aspect-auto lg:flex-1 lg:min-h-[260px]"
                           className="lg:col-span-5"
                         />
@@ -292,11 +329,13 @@ export function GalleryPage() {
                             : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',
                         )}
                       >
-                        {gridPhotos.map((item) => (
+                        {gridPhotos.map((photo) => (
                           <GalleryPhotoCard
-                            key={item.id}
-                            item={item}
-                            onOpen={() => setLightboxItem(item)}
+                            key={photo.key}
+                            item={photo.item}
+                            src={photo.src}
+                            transform={photo.transform}
+                            onOpen={() => setLightboxPhoto(photo)}
                             aspectClass={filteredImages.length === 1 ? 'aspect-video' : 'aspect-[4/3]'}
                           />
                         ))}
@@ -329,25 +368,56 @@ export function GalleryPage() {
 
                   <div className="grid grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3">
                     {publishedVideos.map((video) => {
-                      const cleanCaption = sanitizeConfirmedText(video.caption);
+                      const item = video.item;
+                      const cleanCaption = sanitizeConfirmedText(item.caption);
                       return (
                         <article
-                          key={video.id}
+                          key={video.key}
                           className="group flex flex-col overflow-hidden rounded-[16px] border border-[#E2E8F0] bg-white shadow-[var(--shadow-card)] transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-[#D5A83C] dark:border-white/12 dark:bg-[#0F213B] dark:shadow-none"
                         >
                           <button
                             type="button"
-                            onClick={() => setActiveVideo(video)}
-                            aria-label={`Play ${video.title}`}
+                            onClick={() => {
+                              setVideoMuted(true);
+                              setActiveVideo(video);
+                            }}
+                            onMouseEnter={(event) => {
+                              const preview = event.currentTarget.querySelector('video');
+                              if (preview) {
+                                preview.muted = true;
+                                void preview.play().catch(() => undefined);
+                              }
+                            }}
+                            onMouseLeave={(event) => {
+                              const preview = event.currentTarget.querySelector('video');
+                              if (preview) {
+                                preview.pause();
+                                preview.currentTime = 0;
+                              }
+                            }}
+                            aria-label={`Preview and play ${item.title}`}
                             className="relative aspect-[16/10] w-full overflow-hidden border-b border-[#E2E8F0] bg-[#050D1B] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D5A83C] dark:border-white/10"
                           >
-                            <MediaImage
-                              src={video.assetPath}
-                              alt={video.title}
-                              transform={video.imageTransform}
-                              fallbackLabel={video.title}
-                              className="h-full w-full"
-                            />
+                            {isDirectPlayableVideoUrl(video.src) ? (
+                              <video
+                                src={video.src}
+                                poster={item.assetPath}
+                                muted
+                                loop
+                                playsInline
+                                preload="none"
+                                aria-label={`${item.title} muted preview`}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <MediaImage
+                                src={item.assetPath}
+                                alt={item.title}
+                                transform={item.imageTransform}
+                                fallbackLabel={item.title}
+                                className="h-full w-full"
+                              />
+                            )}
                             <div className="absolute inset-0 flex items-center justify-center bg-[#050D1B]/35 transition-colors group-hover:bg-[#050D1B]/20">
                               <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#D5A83C] text-[#050D1B] shadow-lg transition-transform duration-150 group-hover:scale-105">
                                 <Play className="h-5 w-5 fill-current ml-0.5" aria-hidden="true" />
@@ -357,16 +427,19 @@ export function GalleryPage() {
 
                           <div className="p-5 space-y-1.5">
                             <p className="text-[11px] font-bold uppercase tracking-wider text-[#C8202B] dark:text-[#D5A83C]">
-                              {video.category}
+                              {item.category}
                             </p>
                             <h3 className="text-base font-bold text-[#07152C] dark:text-white">
-                              {video.title}
+                              {item.title}
                             </h3>
                             {cleanCaption && (
                               <p className="text-xs leading-relaxed text-[#475569] dark:text-[#B4C4DC]">
                                 {cleanCaption}
                               </p>
                             )}
+                            <p className="text-[11px] font-medium text-[#64748B] dark:text-[#A3B4CC]">
+                              Hover to preview muted · Click to play
+                            </p>
                           </div>
                         </article>
                       );
@@ -382,17 +455,17 @@ export function GalleryPage() {
       {/* Full Uncropped Image Lightbox */}
       <ImageLightboxModal
         item={
-          lightboxItem
+          lightboxPhoto
             ? {
-                src: lightboxItem.assetPath,
-                alt: lightboxItem.title,
-                title: lightboxItem.title,
-                category: lightboxItem.category,
-                caption: sanitizeConfirmedText(lightboxItem.caption) || undefined,
+                src: lightboxPhoto.src,
+                alt: lightboxPhoto.item.title,
+                title: lightboxPhoto.item.title,
+                category: lightboxPhoto.item.category,
+                caption: sanitizeConfirmedText(lightboxPhoto.item.caption) || undefined,
               }
             : null
         }
-        onClose={() => setLightboxItem(null)}
+        onClose={() => setLightboxPhoto(null)}
         onStep={stepLightbox}
         canNavigate={filteredImages.length > 1}
         counterLabel={
@@ -408,7 +481,7 @@ export function GalleryPage() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={activeVideo.title}
+            aria-label={activeVideo.item.title}
             className="fixed inset-0 z-50 flex items-center justify-center bg-[#050D1B]/85 p-3 sm:p-6 backdrop-blur-xs"
             onClick={() => setActiveVideo(null)}
           >
@@ -419,10 +492,10 @@ export function GalleryPage() {
               <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E2E8F0] px-5 py-4 dark:border-white/10">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#C8202B] dark:text-[#D5A52B] truncate">
-                    {activeVideo.category}
+                    {activeVideo.item.category}
                   </p>
                   <h3 className="text-lg font-bold text-[#07152C] dark:text-white truncate">
-                    {activeVideo.title}
+                    {activeVideo.item.title}
                   </h3>
                 </div>
                 <button
@@ -437,16 +510,44 @@ export function GalleryPage() {
 
               <div className="overflow-y-auto p-5 sm:p-6 space-y-4">
                 <div className="overflow-hidden rounded-[12px] bg-[#050D1B]">
-                  <img
-                    src={activeVideo.assetPath}
-                    alt={activeVideo.title}
-                    referrerPolicy="no-referrer"
-                    className="block max-h-[55dvh] w-full object-contain"
-                  />
+                  {isDirectPlayableVideoUrl(activeVideo.src) ? (
+                    <video
+                      key={activeVideo.key}
+                      src={activeVideo.src}
+                      poster={activeVideo.item.assetPath}
+                      autoPlay
+                      muted={videoMuted}
+                      controls
+                      playsInline
+                      className="block max-h-[55dvh] w-full"
+                    />
+                  ) : (
+                    <img
+                      src={activeVideo.item.assetPath}
+                      alt={activeVideo.item.title}
+                      referrerPolicy="no-referrer"
+                      className="block max-h-[55dvh] w-full object-contain"
+                    />
+                  )}
                 </div>
-                {sanitizeConfirmedText(activeVideo.caption) && (
+                {isDirectPlayableVideoUrl(activeVideo.src) && (
+                  <button
+                    type="button"
+                    aria-pressed={!videoMuted}
+                    onClick={() => setVideoMuted((muted) => !muted)}
+                    className="inline-flex min-h-10 items-center gap-2 rounded-[10px] border border-[#CBD5E1] px-4 py-2 text-sm font-semibold text-[#07152C] hover:bg-[#F5F7FA] dark:border-white/20 dark:text-white dark:hover:bg-white/5"
+                  >
+                    {videoMuted ? (
+                      <VolumeX className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Volume2 className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    {videoMuted ? 'Turn sound on' : 'Turn sound off'}
+                  </button>
+                )}
+                {sanitizeConfirmedText(activeVideo.item.caption) && (
                   <p className="text-sm text-[#475569] dark:text-[#B4C4DC]">
-                    {sanitizeConfirmedText(activeVideo.caption)}
+                    {sanitizeConfirmedText(activeVideo.item.caption)}
                   </p>
                 )}
                 {safeVideoHref && (
@@ -471,12 +572,14 @@ export function GalleryPage() {
 
 interface GalleryPhotoCardProps {
   item: AdminMediaItem;
+  src: string;
+  transform?: AdminMediaItem['imageTransform'];
   onOpen: () => void;
   aspectClass: string;
   className?: string;
 }
 
-function GalleryPhotoCard({ item, onOpen, aspectClass, className }: GalleryPhotoCardProps) {
+function GalleryPhotoCard({ item, src, transform, onOpen, aspectClass, className }: GalleryPhotoCardProps) {
   const cleanCaption = sanitizeConfirmedText(item.caption);
 
   return (
@@ -495,9 +598,9 @@ function GalleryPhotoCard({ item, onOpen, aspectClass, className }: GalleryPhoto
         )}
       >
         <MediaImage
-          src={item.assetPath}
+          src={src}
           alt={item.title}
-          transform={item.imageTransform}
+          transform={transform}
           fallbackLabel={item.title}
           className="h-full w-full"
           imgClassName="group-hover:scale-[1.03] transition-transform duration-300 ease-out"

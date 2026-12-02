@@ -200,9 +200,17 @@ export interface AdminMediaItem {
   caption: string;
   assetPath: string;
   videoUrl?: string;
+  assets?: GalleryMediaAsset[];
   imageTransform?: ImageTransformConfig;
   published: boolean;
   uploadedLabel: string;
+}
+
+export interface GalleryMediaAsset {
+  id: string;
+  mediaType: 'image' | 'video';
+  url: string;
+  fileName?: string;
 }
 
 export interface AdminFacilityItem {

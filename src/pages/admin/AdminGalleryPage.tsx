@@ -3,8 +3,13 @@ import { Eye, EyeOff, Film, Image as ImageIcon, Pencil, Trash2, Upload } from 'l
 import { useAcademyState } from '@/src/context/AcademyStateContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
 import type { AdminMediaItem } from '@/src/types/admin';
+import type { GalleryMediaAsset } from '@/src/types/admin';
 import { createManagedMedia, type ManagedMediaValue } from '@/src/types/media';
-import { isSeededSampleMedia } from '@/src/utils/gallery';
+import {
+  getGalleryImageAssets,
+  getGalleryVideoAssets,
+  isSeededSampleMedia,
+} from '@/src/utils/gallery';
 import { containsUnsafeHtml, sanitizeExternalUrl } from '@/src/utils/validation';
 import {
   AdminConfirmDialog,
@@ -14,6 +19,7 @@ import {
   AdminStatusBadge,
 } from '@/src/components/admin/AdminPrimitives';
 import { ImageManager } from '@/src/components/admin/ImageManager';
+import { GalleryAssetsManager } from '@/src/components/admin/GalleryAssetsManager';
 import { useAdminToast } from '@/src/components/admin/AdminToastContext';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -21,6 +27,8 @@ import { Input } from '@/src/components/ui/Input';
 import { MediaImage } from '@/src/components/ui/MediaImage';
 import { Select } from '@/src/components/ui/Select';
 import { Textarea } from '@/src/components/ui/Textarea';
+import { fetchSupabaseCmsSnapshot } from '@/src/services/supabaseAcademyService';
+import { isSupabaseConfigured } from '@/src/services/supabaseClient';
 
 const CATEGORIES: AdminMediaItem['category'][] = [
   'Training Drills',
@@ -32,7 +40,7 @@ const CATEGORIES: AdminMediaItem['category'][] = [
 export function AdminGalleryPage() {
   useDocumentTitle('Gallery Management');
   const { showToast } = useAdminToast();
-  const { state, persistCmsUpdate } = useAcademyState();
+  const { state, persistCmsUpdate, setGallery } = useAcademyState();
 
   const media = state.gallery;
   const [mediaTypeTab, setMediaTypeTab] = useState<'all' | 'image' | 'video'>('all');
@@ -50,11 +58,16 @@ export function AdminGalleryPage() {
   const [caption, setCaption] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [mediaValue, setMediaValue] = useState<ManagedMediaValue>(createManagedMedia(null));
+  const [mediaAssets, setMediaAssets] = useState<GalleryMediaAsset[]>([]);
   const [published, setPublished] = useState(true);
 
   const filtered = useMemo(() => {
     return media.filter((item) => {
-      const matchesType = mediaTypeTab === 'all' || item.mediaType === mediaTypeTab;
+      const matchesType =
+        mediaTypeTab === 'all' ||
+        (mediaTypeTab === 'image'
+          ? getGalleryImageAssets(item).length > 0
+          : getGalleryVideoAssets(item).length > 0);
       const matchesCat = categoryFilter === 'All' || item.category === categoryFilter;
       return matchesType && matchesCat;
     });
@@ -68,6 +81,7 @@ export function AdminGalleryPage() {
     setCaption('');
     setVideoUrl('');
     setMediaValue(createManagedMedia(null));
+    setMediaAssets([]);
     setPublished(true);
     setFormError(null);
     setFormOpen(true);
@@ -83,6 +97,7 @@ export function AdminGalleryPage() {
     setMediaValue(
       createManagedMedia(isSeededSampleMedia(item) ? null : item.assetPath, item.imageTransform),
     );
+    setMediaAssets(Array.isArray(item.assets) ? item.assets : []);
     setPublished(isSeededSampleMedia(item) ? false : item.published);
     setFormError(null);
     setFormOpen(true);
@@ -125,6 +140,15 @@ export function AdminGalleryPage() {
       cleanedVideoUrl = validVideo;
     }
 
+    if (
+      mediaType === 'video' &&
+      !cleanedVideoUrl &&
+      !mediaAssets.some((asset) => asset.mediaType === 'video')
+    ) {
+      setFormError('Add at least one uploaded video file or a valid video URL.');
+      return;
+    }
+
     setFormError(null);
     setIsSaving(true);
     try {
@@ -141,6 +165,7 @@ export function AdminGalleryPage() {
                   caption: caption.trim(),
                   assetPath: cleanedSrc,
                   videoUrl: cleanedVideoUrl,
+                  assets: mediaAssets,
                   imageTransform: mediaValue.transform,
                   published,
                   uploadedLabel: 'Uploaded',
@@ -167,6 +192,7 @@ export function AdminGalleryPage() {
           caption: caption.trim(),
           assetPath: cleanedSrc,
           videoUrl: cleanedVideoUrl,
+          assets: mediaAssets,
           imageTransform: mediaValue.transform,
           published,
           uploadedLabel: 'Uploaded',
@@ -232,6 +258,28 @@ export function AdminGalleryPage() {
       showToast('Delete Failed', res.error ?? 'Could not remove gallery item.', 'warning');
       return false;
     }
+    if (!res.localOnly && isSupabaseConfigured) {
+      const verified = await fetchSupabaseCmsSnapshot();
+      const remoteGallery = verified.data?.gallery;
+      if (
+        !verified.ok ||
+        !Array.isArray(remoteGallery) ||
+        remoteGallery.some((item) => item.id === target.id)
+      ) {
+        setGallery(
+          Array.isArray(remoteGallery)
+            ? (remoteGallery as AdminMediaItem[])
+            : [...state.gallery, target],
+        );
+        showToast(
+          'Delete Not Confirmed',
+          verified.error ??
+            'Supabase still returned this gallery item after saving. It was restored in the list so you can try again.',
+          'warning',
+        );
+        return false;
+      }
+    }
     showToast(
       'Media Deleted',
       res.localOnly
@@ -246,7 +294,7 @@ export function AdminGalleryPage() {
     <div className="space-y-5">
       <AdminPageHeader
         title="Gallery & Media Management"
-        description="Upload or link real academy photos and video thumbnails, adjust framing, and control publication."
+        description="Create a gallery collection with multiple academy photos and videos, then control what visitors can see."
         actions={
           <Button type="button" variant="primary" size="sm" onClick={openUpload}>
             <Upload className="h-4 w-4" aria-hidden="true" />
@@ -261,7 +309,7 @@ export function AdminGalleryPage() {
             [
               { id: 'all', label: 'All Media' },
               { id: 'image', label: 'Image Gallery' },
-              { id: 'video', label: 'Video Thumbnails' },
+              { id: 'video', label: 'Videos & Clips' },
             ] as const
           ).map((tab) => (
             <button
@@ -333,7 +381,10 @@ export function AdminGalleryPage() {
                           <ImageIcon className="h-3.5 w-3.5 text-[#8B6508] dark:text-[#D5A52B]" aria-hidden="true" />
                         )}
                         <span>
-                          {item.category} · {item.mediaType.toUpperCase()}
+                          {item.category} · {getGalleryImageAssets(item).length} photos
+                          {getGalleryVideoAssets(item).length > 0
+                            ? ' · ' + getGalleryVideoAssets(item).length + ' videos'
+                            : ''}
                         </span>
                       </p>
                       <h2 className="text-sm font-bold text-[#07152C] dark:text-white truncate">
@@ -401,19 +452,21 @@ export function AdminGalleryPage() {
       <AdminModal
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        title={editing ? 'Edit Media Item' : 'Add Media Item'}
+        title={editing ? 'Edit Gallery Collection' : 'Add Gallery Collection'}
         maxWidth="xl"
       >
         <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <ImageManager
-            label={mediaType === 'video' ? 'Video Cover Thumbnail' : 'Academy Photo'}
-            helperText="Upload an original academy image or enter a verified image URL. Each item uses its own unique photo."
-            emptyPlaceholderLabel="Upload or link academy photo"
+            label={mediaType === 'video' ? 'Video Cover Thumbnail' : 'Cover Photo'}
+            helperText="Choose the cover image shown on gallery cards. Add more photos and videos below."
+            emptyPlaceholderLabel="Upload or link a cover photo"
             value={mediaValue}
             onChange={setMediaValue}
             aspectRatio="16/9"
             storageFolder="gallery"
           />
+
+          <GalleryAssetsManager assets={mediaAssets} onChange={setMediaAssets} />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
@@ -421,8 +474,8 @@ export function AdminGalleryPage() {
               value={mediaType}
               onChange={(e) => setMediaType(e.target.value as 'image' | 'video')}
               options={[
-                { value: 'image', label: 'Photo' },
-                { value: 'video', label: 'Video Thumbnail' },
+              { value: 'image', label: 'Photo Collection' },
+              { value: 'video', label: 'Video Highlight' },
               ]}
             />
             <Select
@@ -442,7 +495,7 @@ export function AdminGalleryPage() {
 
           {mediaType === 'video' && (
             <Input
-              label="Video URL (Optional)"
+              label="Video URL (Optional — direct MP4/WebM files play in the gallery)"
               type="url"
               value={videoUrl}
               onChange={(e) => setVideoUrl(e.target.value)}

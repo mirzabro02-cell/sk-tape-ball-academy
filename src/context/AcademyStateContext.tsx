@@ -1467,6 +1467,8 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
   const [dbError, setDbError] = useState<string | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const cmsWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const cmsMutationRevisionRef = useRef(0);
   const matchesTableAvailableRef = useRef<boolean>(false);
   const feeTablesAvailableRef = useRef<boolean | null>(null);
   const localPreviewTrackingRef = useRef<
@@ -1510,10 +1512,19 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     setIsSyncing(true);
     setDbError(null);
     try {
+      // Wait for all queued writes, including any added while an earlier write was finishing.
+      let observedWriteQueue = cmsWriteQueueRef.current;
+      while (true) {
+        await observedWriteQueue;
+        if (observedWriteQueue === cmsWriteQueueRef.current) break;
+        observedWriteQueue = cmsWriteQueueRef.current;
+      }
+      const cmsRevisionAtStart = cmsMutationRevisionRef.current;
       const [res, cmsRes] = await Promise.all([
         fetchCoreSupabaseData(),
         fetchSupabaseCmsSnapshot(),
       ]);
+      const mayApplyCmsSnapshot = cmsRevisionAtStart === cmsMutationRevisionRef.current;
 
       const errorMessages: string[] = [];
       let schemaHint = false;
@@ -1540,18 +1551,15 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         feeTablesAvailableRef.current = coreData.feeTablesAvailable;
 
         commitState((prev) => {
-          const mergedCms =
-            cmsRes.ok && cmsRes.data
-              ? mergeLoadedState({
-                  ...(cmsRes.data as Partial<AcademyPersistedState>),
-                  students: coreData.students,
-                  applications: coreData.applications,
-                })
-              : {
-                  ...prev,
-                  students: coreData.students,
-                  applications: coreData.applications,
-                };
+          const cmsSource =
+            mayApplyCmsSnapshot && cmsRes.ok && cmsRes.data
+              ? (cmsRes.data as Partial<AcademyPersistedState>)
+              : extractCmsSnapshot(prev);
+          const mergedCms = mergeLoadedState({
+            ...cmsSource,
+            students: coreData.students,
+            applications: coreData.applications,
+          });
 
           let resolvedBatches = mergedCms.batches;
           if (coreData.batchesTableAvailable && coreData.batches) {
@@ -1622,7 +1630,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
             paymentHistory: resolvedPaymentHistory,
           };
         });
-      } else if (cmsRes.ok && cmsRes.data) {
+      } else if (mayApplyCmsSnapshot && cmsRes.ok && cmsRes.data) {
         commitState((prev) => {
           const merged = mergeLoadedState({
             ...(cmsRes.data as Partial<AcademyPersistedState>),
@@ -1652,6 +1660,7 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isSupabaseConfigured || !rawSupabase) return;
     let active = true;
+    const cmsRevisionAtStart = cmsMutationRevisionRef.current;
     void Promise.all([
       fetchSupabaseCmsSnapshot(),
       fetchPublicSupabaseMatches(),
@@ -1663,7 +1672,8 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
         matchesTableAvailableRef.current = matchesRes.data.matchesTableAvailable;
       }
 
-      if (cmsRes.ok && cmsRes.data) {
+      const mayApplyCmsSnapshot = cmsRevisionAtStart === cmsMutationRevisionRef.current;
+      if (mayApplyCmsSnapshot && cmsRes.ok && cmsRes.data) {
         commitState((prev) => {
           const merged = mergeLoadedState({
             ...(cmsRes.data as Partial<AcademyPersistedState>),
@@ -1716,31 +1726,41 @@ export function AcademyStateProvider({ children }: { children: ReactNode }) {
     async (
       updater: (prev: AcademyPersistedState) => AcademyPersistedState,
     ): Promise<RepositoryActionResult> => {
-      const nextState = updater(stateRef.current);
-
-      if (isSupabaseConfigured) {
-        setDbError(null);
-        const res = await saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
-        if (!res.ok) {
-          const msg = res.schemaMissingHint
-            ? `${res.error} — Ensure the public.site_settings table and admin RLS policy exist in Supabase.`
-            : (res.error ?? 'Failed to save changes to Supabase.');
-          setDbError(msg);
-          return {
-            ok: false,
-            error: msg,
-            schemaMissingHint: res.schemaMissingHint,
-            permissionDenied: res.permissionDenied,
-            suggestedSql: res.suggestedSql,
-          };
+      cmsMutationRevisionRef.current += 1;
+      const queuedWrite = cmsWriteQueueRef.current.then(async (): Promise<RepositoryActionResult> => {
+        const nextState = updater(stateRef.current);
+        if (isSupabaseConfigured) {
+          setDbError(null);
+          try {
+            const res = await saveSupabaseCmsSnapshot(extractCmsSnapshot(nextState));
+            if (!res.ok) {
+              const msg = res.schemaMissingHint
+                ? `${res.error} — Ensure the public.site_settings table and admin RLS policy exist in Supabase.`
+                : (res.error ?? 'Failed to save changes to Supabase.');
+              setDbError(msg);
+              return {
+                ok: false,
+                error: msg,
+                schemaMissingHint: res.schemaMissingHint,
+                permissionDenied: res.permissionDenied,
+                suggestedSql: res.suggestedSql,
+              };
+            }
+            commitState(nextState);
+            setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+            return { ok: true, localOnly: false };
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : 'Failed to save changes to Supabase.';
+            setDbError(msg);
+            return { ok: false, error: msg };
+          }
         }
-        commitState(nextState);
-        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-        return { ok: true, localOnly: false };
-      }
 
-      commitState(nextState);
-      return { ok: true, localOnly: true };
+        commitState(nextState);
+        return { ok: true, localOnly: true };
+      });
+      cmsWriteQueueRef.current = queuedWrite.then(() => undefined, () => undefined);
+      return queuedWrite;
     },
     [commitState],
   );
