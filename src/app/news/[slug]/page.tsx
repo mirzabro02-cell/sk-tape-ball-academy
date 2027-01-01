@@ -7,7 +7,7 @@ export const revalidate = 60;
 export default async function NewsArticlePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   let article: any = null;
-  try { if (process.env.DATABASE_URL) article = await prisma.newsArticle.findUnique({ where: { slug } }); } catch { article = null; }
+  try { if (process.env.DATABASE_URL && prisma) article = await prisma.newsArticle.findUnique({ where: { slug } }); } catch { article = null; }
   if (!article || !article.isPublished) notFound();
   return (
     <>
