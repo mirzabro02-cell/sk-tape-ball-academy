@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "postinstall": "node scripts/patch-pg-cloudflare.cjs",
     "contract:emit": "prisma contract emit"
   },
   "dependencies": {
