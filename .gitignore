@@ -1,9 +1,21 @@
+# dependencies
 node_modules/
-build/
-dist/
-coverage/
-.DS_Store
-*.log
-.env*
+
+# next.js
+.next/
+out/
+
+# env
+.env
 .env.local
-!.env.example
+.env.*.local
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+
+# prisma
+prisma/migrations/
