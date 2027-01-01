@@ -77,14 +77,14 @@ model Coach {
 }
 
 model Player {
-  id          String   @id @default(cuid())
-  name        String
-  role        String
+  id           String   @id @default(cuid())
+  name         String
+  role         String
   achievements String?
-  photoUrl    String?
-  order       Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  photoUrl     String?
+  order        Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 model Achievement {
