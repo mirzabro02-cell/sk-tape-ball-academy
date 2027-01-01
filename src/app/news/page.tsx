@@ -9,7 +9,7 @@ export const revalidate = 60;
 
 async function getArticles() {
   try {
-    if (!process.env.DATABASE_URL) return [];
+    if (!process.env.DATABASE_URL || !prisma) return [];
     return await prisma.newsArticle.findMany({ where: { isPublished: true }, orderBy: { publishedAt: 'desc' }, take: 20 });
   } catch { return []; }
 }

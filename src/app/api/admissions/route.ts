@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   if (parsed.data.website) return NextResponse.json({ ok: true });
   try {
-    if (process.env.DATABASE_URL) {
+    if (process.env.DATABASE_URL && prisma) {
       await prisma.admissionInquiry.create({ data: { fullName: parsed.data.fullName, parentName: parsed.data.parentName, age: parsed.data.age, phone: parsed.data.phone, email: parsed.data.email || null, program: parsed.data.program, message: parsed.data.message, consent: true } });
     }
   } catch { return NextResponse.json({ error: 'Failed to save inquiry' }, { status: 500 }); }

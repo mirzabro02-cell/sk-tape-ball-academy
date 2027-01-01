@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 });
   if (parsed.data.website) return NextResponse.json({ ok: true });
   try {
-    if (process.env.DATABASE_URL) {
+    if (process.env.DATABASE_URL && prisma) {
       await prisma.contactInquiry.create({ data: { name: parsed.data.name, email: parsed.data.email, phone: parsed.data.phone, subject: parsed.data.subject, message: parsed.data.message } });
     }
   } catch { return NextResponse.json({ error: 'Failed to save inquiry' }, { status: 500 }); }
