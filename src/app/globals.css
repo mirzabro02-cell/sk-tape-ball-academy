@@ -1,1 +1,14 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+}
+
+:root {
+  --primary: oklch(0.22 0.06 260);
+  --accent: oklch(0.78 0.12 85);
+}
